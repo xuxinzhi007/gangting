@@ -26,8 +26,23 @@ class ParseTests(unittest.TestCase):
         self.assertEqual(shown["mods"][0]["workshop"], "3556544454")
         self.assertNotIn("secret-value", str(shown))
         self.assertFalse(shown["hasPassword"])
-        self.assertEqual(shown["rules"][-1], {"label": "进服密码", "value": "没有"})
+        self.assertEqual(shown["rules"][-1]["label"], "进服密码")
+        self.assertEqual(shown["rules"][-1]["value"], "没有")
         self.assertNotIn("玩家对战", [item["label"] for item in shown["rules"]])
+
+    def test_server_rules_write_does_not_touch_rcon(self):
+        from parse import apply_server_rules
+        original = "PVP=true\nPassword=\nRCONPassword=secret-value\n"
+        rewritten, changed = apply_server_rules(original, {"PVP": False, "Password": "door-123"})
+        self.assertEqual(changed, ["PVP", "Password"])
+        self.assertIn("PVP=false\n", rewritten)
+        self.assertIn("Password=door-123\n", rewritten)
+        self.assertIn("RCONPassword=secret-value", rewritten)
+        with self.assertRaises(ValueError):
+            apply_server_rules(original, {"RCONPassword": "nope"})
+        renamed, renamed_changed = apply_server_rules("PublicName=My PZ Server\nPVP=true\n", {"PublicName": "岗亭生存"})
+        self.assertEqual(renamed_changed, ["PublicName"])
+        self.assertIn("PublicName=岗亭生存\n", renamed)
 
     def test_visits_and_chat_keep_the_clock_and_name(self):
         from parse import parse_chat, parse_visits, quiet_lines
@@ -41,8 +56,12 @@ class ParseTests(unittest.TestCase):
             ("xiaoxin", "进来了"),
             ("xiaoxin", "离开了"),
         ])
-        chat = parse_chat(['[11-10-26 21:16:02.1] General: 林夏: 我到镇口了'])
-        self.assertIn("镇口", chat[0]["text"])
+        chat = parse_chat([
+            "[17-10-26 17:43:44.958][info] Chat server successfully initialized.",
+            "[17-10-26 18:10:15.901][info] Got message:ChatMessage{chat=General, author='test1', text='在这里'}.",
+            "[17-10-26 18:10:15.902][info] Message ChatMessage{chat=General, author='test1', text='在这里'} sent to chat (id = 0) members.",
+        ])
+        self.assertEqual(chat, [{"time": "17-10-26 18:10:15.901", "text": "test1: 在这里"}])
         quiet = quiet_lines(["SERVER STARTED", "ItemPickInfo -> skip", "RCON listening"])
         self.assertEqual(quiet, ["SERVER STARTED", "RCON listening"])
 
@@ -61,6 +80,43 @@ class ParseTests(unittest.TestCase):
         text = "Players connected (1):\n-阿宁\n"
         self.assertEqual(parse_players(text), ["阿宁"])
         self.assertEqual(parse_players("- 阿宁"), [" 阿宁"])
+
+    def test_registered_accounts_skip_secrets(self):
+        import sqlite3
+        import tempfile
+        from pathlib import Path
+
+        from host import list_accounts
+
+        root = Path(tempfile.mkdtemp())
+        ini = root / "Zomboid" / "Server" / "servertest.ini"
+        ini.parent.mkdir(parents=True)
+        ini.write_text("PublicName=养老生存\n", encoding="utf-8")
+        database = root / "Zomboid" / "db" / "servertest.db"
+        database.parent.mkdir(parents=True)
+        connection = sqlite3.connect(database)
+        connection.executescript(
+            """
+            CREATE TABLE role (id INTEGER, name TEXT);
+            CREATE TABLE whitelist (
+              username TEXT, password TEXT, role INTEGER, lastConnection TEXT, steamid TEXT
+            );
+            INSERT INTO role VALUES (2, 'user'), (7, 'admin');
+            INSERT INTO whitelist VALUES ('test1', 'secret-hash', 2, '2026-10-17 17:55:17', '7656119');
+            INSERT INTO whitelist VALUES ('xiaoxin', 'other-hash', 7, NULL, NULL);
+            """
+        )
+        connection.commit()
+        connection.close()
+        accounts = list_accounts({"iniPath": str(ini)})
+        self.assertEqual([item["name"] for item in accounts], ["test1", "xiaoxin"])
+        self.assertEqual(accounts[0]["roleLabel"], "普通玩家")
+        self.assertEqual(accounts[0]["seen"], "2026-10-17 17:55:17")
+        self.assertEqual(accounts[1]["role"], "admin")
+        self.assertFalse(accounts[1]["online"])
+        dumped = str(accounts)
+        self.assertNotIn("secret-hash", dumped)
+        self.assertNotIn("7656119", dumped)
 
     def test_systemctl_monotonic_clock_is_kept(self):
         text = "ActiveState=active\nSubState=running\nActiveEnterTimestampMonotonic=910000000\nMainPID=12\n"
@@ -119,6 +175,14 @@ class CommandTests(unittest.TestCase):
         self.assertIn("new-pass", hidden["line"])
         with self.assertRaises(ValueError):
             build("createhorde", {"count": "500", "username": "xiaoxin"})
+        here = build("createhorde2", {"coords": "7895,11504,0", "count": "20", "radius": "6"})
+        self.assertEqual(
+            here["line"],
+            "createhorde2 -x 7895 -y 11504 -z 0 -count 20 -radius 6 "
+            "-crawler false -isFallOnFront false -isFakeDead false -knockedDown false -health 1 -outfit",
+        )
+        with self.assertRaises(ValueError):
+            build("createhorde2", {"coords": "1;2;0", "count": "1", "radius": "1"})
         with self.assertRaises(ValueError):
             build("kickuser", {"username": 'a"b'})
 
@@ -208,6 +272,172 @@ class FileTests(unittest.TestCase):
             copied = root / "Zomboid" / "backups" / name / "players.db"
             self.assertEqual(copied.read_bytes(), b"db")
             self.assertIn(name, host.server_files(config)["backups"])
+
+
+class WorkshopTests(unittest.TestCase):
+    def test_workshop_link_and_ini_update(self):
+        import tempfile
+        from pathlib import Path
+        from steam import _plain, add_mod_to_ini, collect_mod_ids, read_mod_ids, remove_mod_from_ini, workshop_id
+
+        self.assertEqual(workshop_id("3556544454"), "3556544454")
+        self.assertEqual(
+            workshop_id("https://steamcommunity.com/sharedfiles/filedetails/?id=3556540080"),
+            "3556540080",
+        )
+        self.assertEqual(read_mod_ids("name=X\nid=B42Trans_CN\n"), ["B42Trans_CN"])
+        from steam import collect_mods
+        dotted, dotted_changed = add_mod_to_ini("Mods=\nWorkshopItems=\n", "3717576490", "FantasyWorkshopVS42_4.0")
+        self.assertTrue(dotted_changed)
+        self.assertIn("Mods=FantasyWorkshopVS42_4.0\n", dotted)
+        with self.assertRaises(ValueError):
+            add_mod_to_ini("Mods=\nWorkshopItems=\n", "3717576490", "Bad;Id")
+        self.assertEqual(_plain("[b]你好[/b]\n第二行"), "你好 第二行")
+        import host
+        self.assertEqual(host.workshop_job()["state"], "idle")
+        self.assertEqual(host.cancel_workshop_download()["state"], "idle")
+        import json
+        import tempfile
+        from panel import change_panel_password
+        with tempfile.TemporaryDirectory() as raw:
+            path = Path(raw) / "config.json"
+            path.write_text(json.dumps({"password": "old-pass-1", "iniPath": "/tmp/a"}), encoding="utf-8")
+            config = {"password": "old-pass-1"}
+            change_panel_password(path, config, "old-pass-1", "new-pass-2")
+            self.assertEqual(config["password"], "new-pass-2")
+            self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["password"], "new-pass-2")
+            self.assertNotIn("old-pass-1", path.read_text(encoding="utf-8"))
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            ini = root / "Server" / "servertest.ini"
+            ini.parent.mkdir()
+            ini.write_text("Mods=B42Trans_CN\nWorkshopItems=3556544454\n", encoding="utf-8")
+            workshop = root / "pz" / "steamapps" / "workshop" / "content" / "108600"
+            kept = workshop / "3556544454" / "mods" / "Example"
+            kept.mkdir(parents=True)
+            (kept / "mod.info").write_text("id=B42Trans_CN\n", encoding="utf-8")
+            fresh = workshop / "3612345678" / "mods" / "NewMod" / "42"
+            fresh.mkdir(parents=True)
+            (fresh / "mod.info").write_text("id=NewMod\n", encoding="utf-8")
+            bare = workshop / "3700000001"
+            bare.mkdir()
+            (bare / "preview.png").write_bytes(b"x")
+            listed = {item["workshop"]: item for item in host.mod_choices({
+                "iniPath": str(ini),
+                "serverDir": str(root / "pz"),
+            })}
+            self.assertTrue(listed["3556544454"]["enabled"])
+            self.assertEqual(listed["3612345678"]["id"], "NewMod")
+            self.assertFalse(listed["3612345678"]["enabled"])
+            self.assertEqual(listed["3700000001"]["id"], "")
+            self.assertTrue(listed["3700000001"]["installed"])
+        with tempfile.TemporaryDirectory() as raw:
+            folder = Path(raw) / "3556544454" / "mods" / "Example"
+            nested = folder / "42.21"
+            nested.mkdir(parents=True)
+            (folder / "mod.info").write_text("id=B42Trans_CN\n", encoding="utf-8")
+            (nested / "mod.info").write_text("id=B42Trans_CN\n", encoding="utf-8")
+            self.assertEqual(collect_mod_ids(Path(raw) / "3556544454"), ["B42Trans_CN"])
+            loose = Path(raw) / "3612345678" / "NewMod" / "42.1"
+            loose.mkdir(parents=True)
+            (loose / "mod.info").write_text("id = NewMod\n", encoding="utf-8")
+            self.assertEqual(collect_mod_ids(Path(raw) / "3612345678"), ["NewMod"])
+            pack = Path(raw) / "3437629766" / "mods" / "CleanUI"
+            (pack / "42.12").mkdir(parents=True)
+            (pack / "42.19").mkdir()
+            (pack / "42.12" / "mod.info").write_text("name=CleanUI [B42.12]\nid=CleanUI\n", encoding="utf-8")
+            (pack / "42.19" / "mod.info").write_text(
+                "name=CleanUI\nid=CleanUI\nrequire=\\NeatUI_Framework\n",
+                encoding="utf-8",
+            )
+            body = Path(raw) / "3437629766" / "mods" / "VariableSkinNSFW_S" / "42"
+            body.mkdir(parents=True)
+            (body / "mod.info").write_text(
+                "name=VSGirlBody_S_NSFW\nid=42_VSGirlBodyNSFW\nincompatible=\\42_VSGirlBodySFW,\\TombBody\n",
+                encoding="utf-8",
+            )
+            records = {item["id"]: item for item in collect_mods(Path(raw) / "3437629766")}
+            self.assertEqual(records["CleanUI"]["version"], "42.19")
+            self.assertEqual(records["CleanUI"]["name"], "CleanUI")
+            self.assertEqual(records["CleanUI"]["require"], ["NeatUI_Framework"])
+            self.assertEqual(records["42_VSGirlBodyNSFW"]["incompatible"], ["42_VSGirlBodySFW", "TombBody"])
+            (pack / "42.19" / "poster.png").write_bytes(b"\x89PNG\r\n")
+            again = {item["id"]: item for item in collect_mods(Path(raw) / "3437629766")}
+            self.assertEqual(again["CleanUI"]["poster"], "mods/CleanUI/42.19/poster.png")
+        original = "Mods=B42Trans_CN\nWorkshopItems=3556544454\nRCONPassword=secret-value\n"
+        rewritten, changed = add_mod_to_ini(original, "3556540080", "B42ModTrans_CN")
+        self.assertTrue(changed)
+        self.assertIn("Mods=B42Trans_CN;B42ModTrans_CN", rewritten)
+        self.assertIn("WorkshopItems=3556544454;3556540080", rewritten)
+        self.assertIn("RCONPassword=secret-value", rewritten)
+        again, changed_again = add_mod_to_ini(rewritten, "3556540080", "B42ModTrans_CN")
+        self.assertFalse(changed_again)
+        self.assertEqual(again, rewritten)
+        with self.assertRaises(ValueError):
+            add_mod_to_ini(original, "3809901056", "ZCPB")
+        removed, did_remove = remove_mod_from_ini(rewritten, "B42ModTrans_CN")
+        self.assertTrue(did_remove)
+        self.assertIn("Mods=B42Trans_CN\n", removed)
+        self.assertIn("WorkshopItems=3556544454\n", removed)
+        self.assertNotIn("3556540080", removed)
+        self.assertIn("RCONPassword=secret-value", removed)
+
+
+class WorkshopDownloadTests(unittest.TestCase):
+    def test_finds_the_folder_steamcmd_actually_used(self):
+        import tempfile
+        from pathlib import Path
+
+        from steam import path_from_steamcmd_log, workshop_item_dirs
+
+        logged = path_from_steamcmd_log(
+            'Success. Downloaded item 2286124931 to "/home/zomboid/Steam/steamapps/workshop/content/108600/2286124931"\n'
+        )
+        self.assertEqual(logged.as_posix(), "/home/zomboid/Steam/steamapps/workshop/content/108600/2286124931")
+        self.assertIsNone(path_from_steamcmd_log("ERROR! Download item failed\n"))
+        received, total = __import__("steam").download_progress(
+            "Update state downloading, progress: 12.00 (31457280 / 625912531)\n"
+        )
+        self.assertEqual((received, total), (31457280, 625912531))
+        self.assertEqual(__import__("steam").progress_bytes(100, 420000000), 420000000)
+        from mihomo_tun import local_proxy_url
+        sample = "mixed-port: 7890\nproxies:\n  - { server: secret.example, port: 443 }\nport: 7891\n"
+        self.assertEqual(local_proxy_url(sample), "http://127.0.0.1:7890")
+        self.assertEqual(local_proxy_url("socks-port: 7891\n"), "")
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            item = root / "Steam" / "steamapps" / "workshop" / "content" / "108600" / "2286124931"
+            item.mkdir(parents=True)
+            found = workshop_item_dirs("2286124931", [root / "steamcmd", root / "Steam"])
+            self.assertEqual(found, [item])
+
+
+class TunTests(unittest.TestCase):
+    def test_only_the_tunnel_switch_changes(self):
+        from mihomo_tun import set_tun_enable, tun_enable
+
+        original = (
+            "mixed-port: 7890\n"
+            "tun:\n"
+            "  enable: false\n"
+            "  stack: system\n"
+            "dns:\n"
+            "  enable: true\n"
+        )
+        rewritten, changed = set_tun_enable(original, True)
+        self.assertTrue(changed)
+        self.assertIn("  enable: true\n", rewritten)
+        self.assertIn("dns:\n  enable: true\n", rewritten)
+        self.assertEqual(tun_enable(rewritten), (2, True))
+        again, changed_again = set_tun_enable(rewritten, True)
+        self.assertFalse(changed_again)
+        self.assertEqual(again, rewritten)
+        closed, did_close = set_tun_enable(rewritten, False)
+        self.assertTrue(did_close)
+        self.assertIn("  enable: false\n", closed)
+        self.assertIn("dns:\n  enable: true\n", closed)
+        with self.assertRaises(ValueError):
+            set_tun_enable("mixed-port: 7890\n", True)
 
 
 if __name__ == "__main__":

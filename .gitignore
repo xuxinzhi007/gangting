@@ -4,6 +4,10 @@ _push.py
 _peek.py
 __pycache__/
 *.pyc
+sessions.json
+sessions.json.tmp
+workshop-queue.json
+workshop-queue.json.tmp
 .venv/
 .pytest_cache/
 .idea/

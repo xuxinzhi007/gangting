@@ -301,6 +301,16 @@ def _horde(fields):
     return f'createhorde {count} "{_player(fields)}"', False
 
 
+def _horde_at(fields):
+    x_text, y_text, z_text = _pattern(fields, "coords", "坐标", _COORDS).split(",")
+    count = _number(fields, "count", "数量", 1, 80)
+    radius = _number(fields, "radius", "半径", 1, 40)
+    return (
+        "createhorde2 -x {x} -y {y} -z {z} -count {count} -radius {radius} "
+        "-crawler false -isFallOnFront false -isFakeDead false -knockedDown false -health 1 -outfit"
+    ).format(x=int(x_text), y=int(y_text), z=int(z_text), count=count, radius=radius), False
+
+
 def _named(verb):
     def build(fields):
         return f'{verb} "{_player(fields)}"', False
@@ -485,6 +495,11 @@ SPECS = (
     _spec("createhorde", "世界", "生成尸潮", "createhorde", "出现在这名玩家旁边。这台小主机一次最多 80 只。", _horde, (
         _field("count", "数量", "number", min=1, max=80),
         _field("username", "玩家名", "player"),
+    ), danger=True),
+    _spec("createhorde2", "世界", "在坐标生成尸潮", "createhorde2", "出现在这块地上。数量最多 80，半径最多 40 格。", _horde_at, (
+        _field("coords", "坐标", "text", placeholder="7895,11504,0"),
+        _field("count", "数量", "number", min=1, max=80),
+        _field("radius", "半径", "number", min=1, max=40),
     ), danger=True),
     _spec("removezombies", "世界", "清除僵尸", "removezombies", "官方没有写参数。会按服务器自己的默认方式清除。", _bare("removezombies"), danger=True),
     _spec("chopper", "世界", "直升机", "chopper", "在一名随机玩家附近触发直升机。", _bare("chopper")),

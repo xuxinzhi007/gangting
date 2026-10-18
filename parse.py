@@ -38,13 +38,6 @@ def public_config(values):
     }
 
 
-def _shown_flag(values, key, on, off):
-    raw = values.get(key)
-    if raw is None or raw == "":
-        return None
-    return on if raw.lower() == "true" else off
-
-
 def server_rules(values):
     specs = (
         ("PVP", "玩家对战", "开着", "关着"),
@@ -55,14 +48,87 @@ def server_rules(values):
     )
     rules = []
     for key, label, on, off in specs:
-        shown = _shown_flag(values, key, on, off)
-        if shown:
-            rules.append({"label": label, "value": shown})
+        raw = values.get(key)
+        if raw is None or raw == "":
+            continue
+        enabled = raw.lower() == "true"
+        rules.append({
+            "key": key,
+            "label": label,
+            "value": on if enabled else off,
+            "enabled": enabled,
+            "on": on,
+            "off": off,
+            "kind": "bool",
+        })
+    has_password = bool(values.get("Password"))
     rules.append({
+        "key": "Password",
         "label": "进服密码",
-        "value": "有" if values.get("Password") else "没有",
+        "value": "有" if has_password else "没有",
+        "enabled": has_password,
+        "kind": "password",
+    })
+    rules.insert(0, {
+        "key": "PublicName",
+        "label": "列表名称",
+        "value": (values.get("PublicName") or "").strip() or "家用服务器",
+        "kind": "name",
     })
     return rules
+
+
+_RULE_BOOLS = ("PVP", "PauseEmpty", "GlobalChat", "VoiceEnable", "SleepAllowed")
+
+
+def apply_server_rules(text, updates):
+    if not isinstance(updates, dict) or not updates:
+        raise ValueError("没有要改的服规")
+    pending = {}
+    for key, value in updates.items():
+        if key in _RULE_BOOLS:
+            if isinstance(value, bool):
+                pending[key] = "true" if value else "false"
+            elif str(value).lower() in ("true", "false"):
+                pending[key] = str(value).lower()
+            else:
+                raise ValueError("开关只能开或关")
+        elif key == "Password":
+            secret = "" if value is None else str(value)
+            if any(char in secret for char in "\r\n\"\\;="):
+                raise ValueError("进服密码里不能有引号或分号")
+            if len(secret) > 80:
+                raise ValueError("进服密码太长了")
+            pending[key] = secret
+        elif key == "PublicName":
+            name = str(value or "").strip()
+            if not name or len(name) > 64 or any(ord(char) < 32 for char in name):
+                raise ValueError("列表名称要 1 到 64 个字，不能换行")
+            pending[key] = name
+        else:
+            raise ValueError("这项不能在这里改")
+    seen = set()
+    changed = []
+    lines = []
+    for line in text.splitlines(keepends=True):
+        body = line.rstrip("\r\n")
+        ending = line[len(body):] or "\n"
+        key = body.split("=", 1)[0] if "=" in body else ""
+        if key in pending:
+            seen.add(key)
+            new_body = f"{key}={pending[key]}"
+            if new_body != body:
+                changed.append(key)
+                line = new_body + ending
+        lines.append(line)
+    missing = [key for key in pending if key not in seen]
+    if missing:
+        if lines and not lines[-1].endswith("\n"):
+            lines[-1] += "\n"
+        for key in missing:
+            lines.append(f"{key}={pending[key]}\n")
+            changed.append(key)
+    return "".join(lines), changed
 
 
 _TIME = re.compile(r"^\[([^\]]+)\]\s*(.*)$")
@@ -101,16 +167,22 @@ def parse_visits(lines):
     return events[-16:]
 
 
+_MESSAGE = re.compile(r"Got message:ChatMessage\{chat=([^,]*), author='([^']*)', text='(.*)'\}\.")
+
+
 def parse_chat(lines):
     items = []
     for raw in lines or []:
         when, body = _split_time(raw)
-        if not body:
+        found = _MESSAGE.search(body)
+        if not found:
             continue
-        lowered = body.lower()
-        if lowered.startswith("[info]") or "disconnecting player" in lowered:
+        author = found.group(2).strip()
+        text = found.group(3).strip()
+        if not text:
             continue
-        items.append({"time": when, "text": body[:240]})
+        shown = f"{author}: {text}" if author else text
+        items.append({"time": when, "text": shown[:240]})
     return items[-20:]
 
 

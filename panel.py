@@ -2,6 +2,7 @@
 
 import json
 import math
+import os
 import re
 import secrets
 import threading
@@ -15,13 +16,57 @@ from urllib.request import Request, urlopen
 import commands
 import host
 import sandbox
+import steam
 from parse import format_uptime, mark_online, quiet_lines, quote_arg
 
 ROOT = Path(__file__).resolve().parent
 STATIC = ROOT / "static"
 SESSIONS = {}
-SESSION_TTL = 12 * 60 * 60
-LOGIN_ATTEMPTS = {}
+SESSION_TTL = 30 * 24 * 60 * 60
+SESSION_PATH = ROOT / "sessions.json"
+
+
+def _load_sessions():
+    try:
+        saved = json.loads(SESSION_PATH.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return
+    now = time.time()
+    if not isinstance(saved, dict):
+        return
+    for token, item in saved.items():
+        if isinstance(token, str) and isinstance(item, dict) and item.get("expires", 0) > now:
+            SESSIONS[token] = {"expires": item["expires"]}
+
+
+def _save_sessions():
+    now = time.time()
+    expired = [token for token, item in SESSIONS.items() if item.get("expires", 0) <= now]
+    for token in expired:
+        SESSIONS.pop(token, None)
+    temporary = SESSION_PATH.with_name(SESSION_PATH.name + ".tmp")
+    temporary.write_text(json.dumps(SESSIONS), encoding="utf-8")
+    os.chmod(temporary, 0o600)
+    temporary.replace(SESSION_PATH)
+
+
+def remember_session(token):
+    SESSIONS[token] = {"expires": time.time() + SESSION_TTL}
+    try:
+        _save_sessions()
+    except OSError:
+        pass
+
+
+def forget_session(token):
+    SESSIONS.pop(token, None)
+    try:
+        _save_sessions()
+    except OSError:
+        pass
+
+
+_load_sessions()
 
 TILE_ROOT = "https://tiles.pzmap.org/42.20.0/base/layer0_files/"
 TILE_PATH = re.compile(r"^/tiles/(\d+)/(\d+)_(\d+)\.jpg$")
@@ -84,6 +129,31 @@ def load_config(path):
     return data
 
 
+def change_panel_password(path, config, current, new):
+    current_bytes = str(current or "").encode("utf-8")
+    wanted = str(config.get("password") or "").encode("utf-8")
+    if len(current_bytes) != len(wanted) or not secrets.compare_digest(current_bytes, wanted):
+        raise host.PanelError("现在的密码不对")
+    new = str(new or "")
+    if len(new) < 8 or len(new) > 80 or any(ord(char) < 32 for char in new):
+        raise host.PanelError("新密码要 8 到 80 位，不能换行")
+    path = Path(path)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    saved = str(data.get("password") or "").encode("utf-8")
+    if len(saved) != len(wanted) or not secrets.compare_digest(saved, wanted):
+        raise host.PanelError("面板密码没有改成")
+    data["password"] = new
+    temporary = path.with_name(path.name + ".tmp")
+    temporary.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    os.chmod(temporary, 0o600)
+    temporary.replace(path)
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        pass
+    config["password"] = new
+
+
 def demo_overview():
     running = DEMO["running"]
     payload = {
@@ -92,7 +162,7 @@ def demo_overview():
         "uptimeSec": int(time.time() - DEMO["started"]) if running else 0,
         "rconOk": DEMO["rcon"] and running,
         "rconError": "" if running else "服务器关着，管理口没有开",
-        "publicName": "萌新生存服",
+        "publicName": DEMO.get("publicName") or "萌新生存服",
         "map": "Muldraugh, KY",
         "port": "16261",
         "udpPort": "16262",
@@ -104,14 +174,25 @@ def demo_overview():
                 {"id": "B42Trans_CN", "workshop": "3556544454"},
                 {"id": "B42ModTrans_CN", "workshop": "3556540080"},
             ],
-            "rules": [
-                {"label": "玩家对战", "value": "关着"},
-                {"label": "没人时", "value": "继续跑"},
-                {"label": "进服密码", "value": "没有"},
+            "modChoices": DEMO.get("modChoices") or [
+                {"id": "B42Trans_CN", "workshop": "3556544454", "enabled": True},
+                {"id": "B42ModTrans_CN", "workshop": "3556540080", "enabled": True},
+            ],
+            "workshopJob": {"state": "idle", "id": "", "title": "", "message": "", "mods": [], "error": "", "elapsed": 0, "bytes": 0, "received": 0, "items": []},
+            "rules": DEMO.get("rules") or [
+                {"key": "PVP", "label": "玩家对战", "value": "关着", "enabled": False, "on": "开着", "off": "关着", "kind": "bool"},
+                {"key": "PauseEmpty", "label": "没人时", "value": "继续跑", "enabled": False, "on": "会暂停", "off": "继续跑", "kind": "bool"},
+                {"key": "Password", "label": "进服密码", "value": "没有", "enabled": False, "kind": "password"},
+                {"key": "PublicName", "label": "列表名称", "value": "萌新生存服", "kind": "name"},
             ],
         "players": list(DEMO["players"]) if running and DEMO["rcon"] else [],
+        "accounts": [
+            {"name": "阿宁", "role": "admin", "roleLabel": "管理员", "seen": "2026-10-17 15:20:04", "online": running and DEMO["rcon"]},
+            {"name": "林夏", "role": "user", "roleLabel": "普通玩家", "seen": "2026-10-16 21:14:40", "online": False},
+        ],
         "playerError": "" if running else "服务器关着",
         "sample": True,
+        "tun": {"ok": True, "enabled": bool(DEMO.get("tun")), "error": ""},
         "usage": {
             "cpu": 18.0,
             "memUsed": 3400000000,
@@ -142,6 +223,7 @@ def live_overview(config):
         "mods": [],
         "rules": [],
         "players": [],
+        "accounts": [],
         "playerError": "",
         "configError": "",
         "usage": {},
@@ -160,19 +242,48 @@ def live_overview(config):
     try:
         shown = host.read_config_view(config)
         view.update(shown)
+        try:
+            view["modChoices"] = host.mod_choices(config)
+        except (host.PanelError, OSError):
+            view["modChoices"] = []
+        view["workshopJob"] = host.workshop_job()
     except host.PanelError as exc:
         view["configError"] = str(exc)
+        view["workshopJob"] = host.workshop_job()
+    accounts = []
+    try:
+        accounts = host.list_accounts(config)
+    except host.PanelError as exc:
+        view["playerError"] = str(exc)
+    online = []
     if view["running"]:
         try:
-            players, _raw = host.list_players(config)
-            view["players"] = players
+            online, _raw = host.list_players(config)
+            view["players"] = online
             view["rconOk"] = True
         except host.PanelError as exc:
             view["rconOk"] = False
             view["rconError"] = str(exc)
-            view["playerError"] = str(exc)
-    else:
-        view["playerError"] = "服务器关着"
+            if not accounts:
+                view["playerError"] = str(exc)
+    elif not view["playerError"]:
+        view["playerError"] = ""
+    online_names = set(online)
+    known = {item["name"] for item in accounts}
+    for item in accounts:
+        item["online"] = item["name"] in online_names
+    for name in online:
+        if name not in known:
+            accounts.append({
+                "name": name,
+                "role": "",
+                "roleLabel": "",
+                "seen": "",
+                "online": True,
+            })
+    accounts.sort(key=lambda item: (not item["online"], item["name"].lower()))
+    view["accounts"] = accounts
+    view["tun"] = host.read_tun()
     return _decorate(view)
 
 
@@ -212,14 +323,15 @@ def map_bounds(query):
     return minx, maxx, miny, maxy
 
 
-def map_payload(players, vehicles=None, capped=False, error=""):
+def map_payload(players, vehicles=None, capped=False, error="", vehicle_age=None):
     vehicles = list(vehicles or [])
     return {
-        "note": "点右侧一名玩家，地图跳到他上次存档的位置。蓝色方块是这一带的车。这台服务器不能把指定玩家传到点中的格子，只能把一名在线玩家传到另一名在线玩家身边。",
+        "note": "只列出在线的人。点一个，地图跳到他上次存档的位置。",
         "towns": list(TOWNS),
         "players": players,
         "vehicles": vehicles,
         "vehicleCapped": capped,
+        "vehicleAgeSec": vehicle_age,
         "fullMap": FULL_MAP,
         "error": error,
     }
@@ -296,7 +408,7 @@ class Handler(BaseHTTPRequestHandler):
         if not session:
             return False
         if session["expires"] < time.time():
-            SESSIONS.pop(token, None)
+            forget_session(token)
             return False
         return True
 
@@ -306,9 +418,6 @@ class Handler(BaseHTTPRequestHandler):
             return True
         host_header = self.headers.get("Host") or ""
         return origin in (f"http://{host_header}", f"https://{host_header}")
-
-    def _client_ip(self):
-        return self.client_address[0]
 
     def do_GET(self):
         parsed = urlparse(self.path)
@@ -325,6 +434,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/sandbox-zh.js":
             self._file(STATIC / "sandbox-zh.js", "text/javascript; charset=utf-8")
+            return
+        if path == "/catalog.js":
+            self._file(STATIC / "catalog.js", "text/javascript; charset=utf-8")
             return
         if path == "/api/session":
             self._send(200, {"ok": self._authorized()})
@@ -370,6 +482,18 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self._files()
             return
+        if path == "/api/workshop":
+            if not self._authorized():
+                self._send(401, {"error": "先登录"})
+                return
+            self._workshop_lookup(query)
+            return
+        if path == "/api/mod-poster":
+            if not self._authorized():
+                self._send(401, {"error": "先登录"})
+                return
+            self._mod_poster(query)
+            return
         self._send(404, {"error": "没有这个页面"})
 
     def do_POST(self):
@@ -382,7 +506,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._login()
                 return
             if path == "/api/logout":
-                SESSIONS.pop(self._session_token(), None)
+                forget_session(self._session_token())
                 self._send(200, {"ok": True}, extra_headers={"Set-Cookie": "home_panel=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0"})
                 return
             if not self._authorized():
@@ -391,6 +515,9 @@ class Handler(BaseHTTPRequestHandler):
             body = self._json_body(200000 if path == "/api/sandbox" else 16000)
             if path == "/api/power":
                 self._power(body)
+                return
+            if path == "/api/tun":
+                self._tun(body)
                 return
             if path == "/api/message":
                 self._message(body)
@@ -410,6 +537,18 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/backup":
                 self._backup()
                 return
+            if path == "/api/workshop":
+                self._workshop(body)
+                return
+            if path == "/api/rules":
+                self._rules(body)
+                return
+            if path == "/api/mods":
+                self._mods(body)
+                return
+            if path == "/api/password":
+                self._panel_password(body)
+                return
         except host.PanelError as exc:
             self._send(400, {"error": str(exc)})
             return
@@ -427,26 +566,15 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, data, content_type)
 
     def _login(self):
-        ip = self._client_ip()
-        locked_until = LOGIN_ATTEMPTS.get(ip, {}).get("until", 0)
-        if locked_until > time.time():
-            self._send(429, {"error": "试得太勤了，等一分钟"})
-            return
         body = self._json_body()
-        expected = "demo-home" if self.demo else self.config["password"]
+        expected = DEMO.get("panelPassword", "demo-home") if self.demo else self.config["password"]
         given = str(body.get("password") or "").encode("utf-8")
         wanted = expected.encode("utf-8")
         if len(given) != len(wanted) or not secrets.compare_digest(given, wanted):
-            record = LOGIN_ATTEMPTS.setdefault(ip, {"count": 0, "until": 0})
-            record["count"] += 1
-            if record["count"] >= 8:
-                record["until"] = time.time() + 60
-                record["count"] = 0
             self._send(401, {"error": "密码不对"})
             return
-        LOGIN_ATTEMPTS.pop(ip, None)
         token = secrets.token_urlsafe(32)
-        SESSIONS[token] = {"expires": time.time() + SESSION_TTL}
+        remember_session(token)
         self._send(200, {"ok": True}, extra_headers={
             "Set-Cookie": f"home_panel={token}; HttpOnly; SameSite=Lax; Path=/; Max-Age={SESSION_TTL}",
         })
@@ -536,7 +664,15 @@ class Handler(BaseHTTPRequestHandler):
                 vehicles, capped = host.read_vehicles(self.config, bounds)
             except host.PanelError as exc:
                 error = str(exc)
-        self._send(200, map_payload(players, vehicles, capped, error))
+        age = None
+        if not self.demo:
+            try:
+                stamp = host.vehicle_saved_at(self.config)
+            except OSError:
+                stamp = None
+            if stamp:
+                age = max(0, int(time.time() - stamp))
+        self._send(200, map_payload(players, vehicles, capped, error, age))
 
     def _sandbox_read(self):
         if self.demo:
@@ -580,6 +716,14 @@ class Handler(BaseHTTPRequestHandler):
             return
         host.change_power(self.config, action)
         self._send(200, {"ok": True, "action": action})
+
+    def _tun(self, body):
+        enabled = bool(body.get("enabled"))
+        if self.demo:
+            DEMO["tun"] = enabled
+            self._send(200, {"ok": True, "enabled": enabled})
+            return
+        self._send(200, {"ok": True, "enabled": host.set_tun(enabled)})
 
     def _message(self, body):
         text = str(body.get("text") or "").strip()
@@ -642,7 +786,8 @@ class Handler(BaseHTTPRequestHandler):
                 ],
                 "backups": [],
                 "mods": [{"id": "B42Trans_CN", "workshop": "3556544454"}],
-                "note": "演示数据。击杀榜不是官方存档里的项目。聊天在「记录」。改模组这次不会写。",
+                "installed": ["3556544454"],
+                "note": "演示数据。创意工坊查询不会真的下载。",
             })
             return
         payload = host.server_files(self.config)
@@ -651,6 +796,10 @@ class Handler(BaseHTTPRequestHandler):
             payload["mods"] = shown.get("mods") or []
         except host.PanelError:
             payload["mods"] = []
+        try:
+            payload["installed"] = host.installed_workshop_ids(self.config)
+        except OSError:
+            payload["installed"] = []
         self._send(200, payload)
 
     def _backup(self):
@@ -660,13 +809,172 @@ class Handler(BaseHTTPRequestHandler):
         name = host.backup_world(self.config)
         self._send(200, {"ok": True, "name": name})
 
+    def _mod_poster(self, query):
+        if self.demo:
+            self._send(404, {"error": "没有图标"})
+            return
+        try:
+            path = host.mod_poster(self.config, (query.get("workshop") or [""])[0], (query.get("id") or [""])[0])
+        except host.PanelError as exc:
+            self._send(404, {"error": str(exc)})
+            return
+        kind = "image/png" if path.suffix.lower() == ".png" else "image/jpeg"
+        self._file(path, kind)
 
-def serve(config, demo=False):
+    def _workshop_lookup(self, query):
+        text = (query or {}).get("q", [""])[0].strip()
+        if not text:
+            if self.demo:
+                self._send(200, {"state": "idle", "id": "", "title": "", "message": "", "mods": [], "error": "", "elapsed": 0, "bytes": 0, "received": 0, "items": []})
+                return
+            self._send(200, host.workshop_job())
+            return
+        if self.demo:
+            file_id = steam.workshop_id(text)
+            self._send(200, {
+                "id": file_id,
+                "title": "演示工坊物品" if file_id != "3809901056" else "已停用的旧模组",
+                "bytes": 1200000,
+                "preview": "",
+                "summary": "演示数据，没有真实的创意工坊预览图。",
+                "blocked": file_id == "3809901056",
+                "installed": file_id == "3556544454",
+                "mods": ["B42Trans_CN"] if file_id == "3556544454" else [],
+            })
+            return
+        try:
+            payload = host.workshop_lookup(self.config, text)
+        except ValueError as exc:
+            self._send(400, {"error": str(exc)})
+            return
+        self._send(200, payload)
+
+    def _workshop(self, body):
+        action = body.get("action")
+        if self.demo:
+            raise host.PanelError("演示服不会下载或改模组")
+        if action == "download":
+            job = host.start_workshop_download(
+                self.config,
+                body.get("workshop") or "",
+                body.get("title") or "",
+                body.get("bytes") or 0,
+            )
+            self._send(200, {"ok": True, "job": job})
+            return
+        if action == "cancel":
+            self._send(200, {"ok": True, "job": host.cancel_workshop_download(str(body.get("workshop") or ""))})
+            return
+        if action == "enable":
+            changed = host.enable_workshop_mod(self.config, body.get("workshop") or "", body.get("modId") or "")
+            self._send(200, {"ok": True, "changed": changed})
+            return
+        raise host.PanelError("没有这个操作")
+
+    def _rules(self, body):
+        key = str(body.get("key") or "")
+        if key in ("Password", "PublicName"):
+            updates = {key: body.get("value") or ""}
+        else:
+            updates = {key: bool(body.get("enabled"))}
+        if self.demo:
+            labels = {
+                "PVP": ("玩家对战", "开着", "关着"),
+                "PauseEmpty": ("没人时", "会暂停", "继续跑"),
+                "GlobalChat": ("公屏", "开着", "关着"),
+                "VoiceEnable": ("语音", "开着", "关着"),
+                "SleepAllowed": ("睡觉", "允许", "不允许"),
+            }
+            rules = list(DEMO.get("rules") or [])
+            if key == "Password":
+                has_password = bool(updates["Password"])
+                rules = [item for item in rules if item.get("key") != "Password"]
+                rules.append({
+                    "key": "Password",
+                    "label": "进服密码",
+                    "value": "有" if has_password else "没有",
+                    "enabled": has_password,
+                    "kind": "password",
+                })
+            elif key == "PublicName":
+                name = str(updates["PublicName"] or "").strip()
+                if not name or len(name) > 64:
+                    raise ValueError("列表名称要 1 到 64 个字，不能换行")
+                rules = [item for item in rules if item.get("key") != "PublicName"]
+                rules.insert(0, {"key": "PublicName", "label": "列表名称", "value": name, "kind": "name"})
+                DEMO["publicName"] = name
+            elif key in labels:
+                label, on, off = labels[key]
+                enabled = updates[key]
+                rules = [item for item in rules if item.get("key") != key]
+                rules.insert(0, {
+                    "key": key,
+                    "label": label,
+                    "value": on if enabled else off,
+                    "enabled": enabled,
+                    "on": on,
+                    "off": off,
+                    "kind": "bool",
+                })
+            else:
+                raise ValueError("这项不能在这里改")
+            DEMO["rules"] = rules
+            self._send(200, {"ok": True, "changed": [key]})
+            return
+        changed = host.write_server_rules(self.config, updates)
+        self._send(200, {"ok": True, "changed": changed})
+
+    def _mods(self, body):
+        mod_id = str(body.get("id") or "")
+        enabled = bool(body.get("enabled"))
+        if self.demo:
+            if not steam.valid_mod_id(mod_id):
+                raise ValueError("模组编号不对")
+            choices = [dict(item) for item in (DEMO.get("modChoices") or demo_overview()["modChoices"])]
+            found = False
+            for item in choices:
+                if item["id"] == mod_id:
+                    item["enabled"] = enabled
+                    found = True
+            if not found and enabled:
+                raise host.PanelError("服务器上还没有这个模组的文件")
+            if not found:
+                raise host.PanelError("配置里没有这个模组")
+            DEMO["modChoices"] = choices
+            self._send(200, {"ok": True, "changed": True})
+            return
+        changed = host.set_mod_enabled(self.config, mod_id, enabled, body.get("workshop") or "")
+        self._send(200, {"ok": True, "changed": changed})
+
+    def _panel_password(self, body):
+        new = str(body.get("password") or "")
+        if new != str(body.get("again") or ""):
+            raise host.PanelError("两次新密码不一致")
+        if self.demo:
+            current = str(body.get("current") or "").encode("utf-8")
+            wanted = str(DEMO.get("panelPassword", "demo-home")).encode("utf-8")
+            if len(current) != len(wanted) or not secrets.compare_digest(current, wanted):
+                raise host.PanelError("现在的密码不对")
+            if len(new) < 8 or len(new) > 80 or any(ord(char) < 32 for char in new):
+                raise host.PanelError("新密码要 8 到 80 位，不能换行")
+            DEMO["panelPassword"] = new
+            self._send(200, {"ok": True})
+            return
+        if not self.config_path:
+            raise host.PanelError("面板密码没有改成")
+        change_panel_password(self.config_path, self.config, body.get("current") or "", new)
+        self._send(200, {"ok": True})
+
+
+def serve(config, demo=False, config_path=None):
     Handler.config = config
     Handler.demo = demo
+    Handler.config_path = config_path
     listen = "127.0.0.1" if demo else config["listen"]
     port = 3010 if demo else int(config["port"])
     server = ThreadingHTTPServer((listen, port), Handler)
+    if not demo:
+        host.resume_downloads(config)
     print(f"岗亭 http://{listen}:{port}", flush=True)
     if demo:
         print("演示密码 demo-home", flush=True)
@@ -683,4 +991,4 @@ if __name__ == "__main__":
         for arg in sys.argv[1:]:
             if arg.startswith("--config="):
                 config_path = Path(arg.split("=", 1)[1])
-        serve(load_config(config_path))
+        serve(load_config(config_path), config_path=config_path)

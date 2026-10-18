@@ -8,5 +8,7 @@
   "logPath": "",
   "rconHost": "127.0.0.1",
   "rconPort": 27015,
-  "rconPassword": "the-rcon-password-from-servertest.ini"
+  "rconPassword": "the-rcon-password-from-servertest.ini",
+  "steamcmd": "/home/zomboid/steamcmd/steamcmd.sh",
+  "serverDir": "/home/zomboid/pzserver"
 }

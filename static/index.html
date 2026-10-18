@@ -22,7 +22,14 @@
     <header class="top">
       <p class="mark"><span class="lamp" id="lamp" aria-hidden="true"></span>岗亭</p>
       <div class="identity" id="board" data-state="off">
-        <h1 id="server-name">家用服务器</h1>
+        <div class="server-title">
+          <h1 id="server-name" title="点一下修改列表名称">家用服务器</h1>
+          <form id="server-name-form" hidden>
+            <input id="server-name-input" maxlength="64" aria-label="列表名称" required>
+            <button type="submit">保存</button>
+            <button type="button" id="server-name-cancel" class="quiet">取消</button>
+          </form>
+        </div>
         <p class="statusline">
           <span id="state">服务器关着</span>
           <span aria-hidden="true">·</span>
@@ -31,6 +38,22 @@
           <span id="rcon">管理口没开</span>
         </p>
       </div>
+      <form id="message-form" class="composer">
+        <label for="message">发给所有人</label>
+        <input id="message" maxlength="200" placeholder="发给所有人，例如：十分钟后重启">
+        <button type="submit">发送</button>
+      </form>
+      <div class="powerbar" role="group" aria-label="进程" title="启动、重启、关闭会先存档，再通过系统服务开关这一台服务器。">
+        <button id="start" type="button">启动</button>
+        <button id="restart" type="button" class="quiet">重启</button>
+        <button id="stop" type="button" class="danger">关闭</button>
+        <button id="save" type="button" class="quiet">存档备份</button>
+        <button id="tun" type="button" class="switch" role="switch" aria-checked="false" title="打开后，从面板启动或重启游戏服可能连不上 Steam。用完关掉。">
+          <span class="switch-state">隧道</span>
+          <span class="switch-track" aria-hidden="true"><span class="switch-knob"></span></span>
+        </button>
+      </div>
+      <button id="panel-password" type="button" class="quiet">面板密码</button>
       <button id="logout" type="button" class="quiet">退出</button>
     </header>
 
@@ -89,37 +112,48 @@
           <div class="split">
             <section>
               <h2>服规</h2>
+              <p class="hint">改的是服务器配置。这次不会重启，重启游戏服后才会进到正在跑的这一局。</p>
               <ul id="rules" class="pairs"></ul>
             </section>
-            <section>
-              <h2>启用的模组</h2>
-              <ul id="mods" class="pairs"></ul>
+            <section class="mod-desk">
+              <h2>模组</h2>
+              <p class="hint">勾选和游戏里一样，只改名单。悬停可以看到不兼容。下载在后台排队。重启游戏服后才会进到正在跑的这一局。</p>
+              <div class="mod-add">
+                <label for="workshop-query">从创意工坊添加</label>
+                <div class="row">
+                  <input id="workshop-query" placeholder="链接或编号">
+                  <button type="button" id="workshop-lookup">查询</button>
+                </div>
+                <div id="workshop-card" hidden>
+                  <img id="workshop-preview" alt="" hidden>
+                  <div class="workshop-copy">
+                    <p id="workshop-title"></p>
+                    <p id="workshop-meta" class="hint"></p>
+                    <p id="workshop-note" class="hint" hidden></p>
+                    <div id="workshop-bar" class="bar" hidden><i></i></div>
+                  </div>
+                  <div class="workshop-actions">
+                    <button type="button" id="workshop-download">下载</button>
+                    <button type="button" id="workshop-cancel" class="quiet" hidden>取消</button>
+                  </div>
+                </div>
+                <ul id="workshop-queue" class="workshop-queue" hidden></ul>
+              </div>
+              <div class="mod-toolbar">
+                <label>搜索 <input id="mod-search" type="search" placeholder=""></label>
+                <label class="mod-only"><input id="mod-enabled-only" type="checkbox"> 显示已启用的模组</label>
+              </div>
+              <ul id="mods" class="mod-list"></ul>
+              <div id="mod-clash" class="mod-clash" hidden></div>
             </section>
           </div>
-          <section class="power">
-            <h2>进程</h2>
-            <p class="hint" id="hint">拨动会先存档，再通过系统服务开关这一台服务器。</p>
-            <div class="row">
-              <button id="start" type="button">启动</button>
-              <button id="restart" type="button" class="quiet">重启</button>
-              <button id="stop" type="button" class="danger">关闭</button>
-              <button id="save" type="button" class="quiet">立即存档</button>
-            </div>
-          </section>
-          <form id="message-form" class="composer">
-            <label for="message">发给所有人</label>
-            <div class="row">
-              <input id="message" maxlength="200" placeholder="例如：十分钟后重启">
-              <button type="submit">发送</button>
-            </div>
-          </form>
         </section>
 
         <section id="view-players" class="view" hidden>
           <div class="split players-layout">
             <section>
               <div class="section-head">
-                <h2>在线</h2>
+                <h2>账号</h2>
                 <span id="count" class="count">0</span>
               </div>
               <ul id="players" class="players"></ul>
@@ -161,88 +195,89 @@
         </section>
 
         <section id="view-map" class="view" hidden>
-          <p id="map-note" class="hint">点右侧一名玩家，地图跳到他上次存档的位置。</p>
-          <div class="map-work">
+          <div class="map-stage">
             <canvas id="county" width="960" height="640"></canvas>
-            <form id="map-act" class="card">
-              <h2>玩家位置</h2>
-              <div id="map-switch" class="map-switch"></div>
-              <h2>对这个坐标</h2>
-              <p id="picked-spot">先在地图上点一块地。</p>
-              <p class="fieldset">传送</p>
-              <label for="map-player">被传送的人</label>
-              <input id="map-player" list="online-names" placeholder="从在线名单里选">
-              <label for="map-target">目标玩家</label>
-              <input id="map-target" list="online-names" placeholder="另一名在线玩家">
-              <p class="fieldset">生成</p>
-              <label for="map-vehicle-id">车辆编号</label>
-              <input id="map-vehicle-id" value="Base.Van">
-              <label for="map-horde-count">尸潮数量</label>
-              <input id="map-horde-count" type="number" min="1" max="80" value="20">
-              <div class="row wrap">
-                <button type="button" id="map-teleport">传到这名玩家身边</button>
-                <button type="button" id="map-vehicle">在这里生成车辆</button>
-                <button type="button" id="map-horde" class="danger">在这人身边生成尸潮</button>
+            <div class="map-hud">
+              <div class="map-people-bar">
+                <p id="map-note" class="hint">只列出在线的人。点一个，地图跳到他上次存档的位置。</p>
+                <div id="map-switch" class="map-switch"></div>
               </div>
-              <p class="hint">官方命令只能把一名在线玩家传到另一名在线玩家身边，不能传到点中的格子。点中的格子可以生成车辆。尸潮出现在玩家身边。</p>
-              <p id="map-reply" class="hint"></p>
-              <label class="check" for="show-vehicles"><input id="show-vehicles" type="checkbox" checked> 显示车辆</label>
-              <p id="map-vehicle-count" class="hint"></p>
-              <button type="button" id="map-all" class="quiet">整张地图</button>
-              <button type="button" id="map-fit" class="quiet">上次的位置</button>
-            </form>
+              <form id="map-act" class="map-dock">
+                <div class="map-dock-line">
+                  <strong id="picked-spot">在地图上点一块地</strong>
+                  <label class="check" for="show-vehicles"><input id="show-vehicles" type="checkbox" checked> 车辆</label>
+                  <span id="map-vehicle-count" class="hint"></span>
+                  <span class="dock-gap"></span>
+                  <button type="button" id="map-fit" class="quiet">上次的位置</button>
+                  <button type="button" id="map-all" class="quiet">整张地图</button>
+                </div>
+                <div class="map-dock-line">
+                  <span class="dock-label">这块地</span>
+                  <input id="map-vehicle-id" value="Base.Van" aria-label="车辆编号" title="生成在刚点中的地上，例如 Base.Van">
+                  <button type="button" id="map-vehicle" title="生成在刚点中的地上">生成车辆</button>
+                  <span class="dock-label">这个人</span>
+                  <select id="map-player" aria-label="选中的玩家"></select>
+                  <select id="map-target" aria-label="另一名在线玩家" title="只能传到另一名在线玩家身边"></select>
+                  <button type="button" id="map-teleport" class="quiet" title="只能把一名在线玩家传到另一名在线玩家身边">传送过去</button>
+                  <input id="map-horde-count" type="number" min="1" max="80" value="20" aria-label="尸潮数量">
+                  <button type="button" id="map-horde" class="danger" title="尸潮出现在选中的这人身边">身边尸潮</button>
+                </div>
+                <p id="map-reply" class="hint"></p>
+              </form>
+            </div>
+            <div id="map-menu" class="map-menu" hidden></div>
           </div>
-          <ul id="map-people" class="pairs"></ul>
-          <div id="map-menu" class="map-menu" hidden></div>
         </section>
 
         <section id="view-world" class="view" hidden>
-          <section class="card">
-            <h2>天气</h2>
-            <p class="hint">这些马上作用在正在跑的这一局。</p>
-            <div class="row wrap">
-              <button type="button" id="weather-rain">开始下雨</button>
-              <button type="button" id="weather-stop-rain" class="quiet">停止下雨</button>
-              <button type="button" id="weather-storm">开始暴风雨</button>
-              <button type="button" id="weather-stop" class="quiet">停止天气</button>
+          <section class="card world-block">
+            <div class="world-head">
+              <h2>天气</h2>
+              <div class="row wrap">
+                <button type="button" id="weather-rain">开始下雨</button>
+                <button type="button" id="weather-stop-rain" class="quiet">停止下雨</button>
+                <button type="button" id="weather-storm">开始暴风雨</button>
+                <button type="button" id="weather-stop" class="quiet">停止天气</button>
+              </div>
             </div>
+            <p class="hint">这些马上作用在正在跑的这一局。</p>
             <label for="rain-intensity">雨的强度</label>
             <input id="rain-intensity" type="number" min="1" max="100" placeholder="留空用游戏默认">
             <label for="storm-hours">暴风雨持续小时</label>
             <input id="storm-hours" type="number" min="1" max="24" placeholder="留空用游戏默认">
           </section>
-          <section class="card">
-            <h2>事件</h2>
-            <p class="hint">直升机和枪声落在随机一名在线玩家附近。闪电和雷声用上面地图里选中的玩家名。</p>
-            <div class="row wrap">
-              <button type="button" id="event-chopper">直升机</button>
-              <button type="button" id="event-gunshot">枪声</button>
-              <button type="button" id="event-lightning">闪电</button>
-              <button type="button" id="event-thunder">雷声</button>
-              <button type="button" id="event-zombies" class="danger">清除僵尸</button>
+          <section class="card world-block">
+            <div class="world-head">
+              <h2>事件</h2>
+              <div class="row wrap">
+                <button type="button" id="event-chopper">直升机</button>
+                <button type="button" id="event-gunshot">枪声</button>
+                <button type="button" id="event-lightning">闪电</button>
+                <button type="button" id="event-thunder">雷声</button>
+                <button type="button" id="event-zombies" class="danger">清除僵尸</button>
+              </div>
             </div>
+            <p class="hint">直升机和枪声落在随机一名在线玩家附近。闪电和雷声用这里填的玩家名。</p>
             <label for="event-player">闪电和雷声的玩家</label>
             <input id="event-player" list="online-names" placeholder="在线玩家">
           </section>
-          <section class="card">
-            <h2>时间</h2>
-            <p class="hint">setTimeSpeed 改的是时间过得有多快。数字越大越快，例子是 10。不能把时钟拨到某个钟点。</p>
-            <label for="time-speed">流速</label>
-            <div class="row">
-              <input id="time-speed" type="number" min="0" max="200" value="1">
+          <section class="card world-block">
+            <div class="world-head">
+              <h2>时间</h2>
               <button type="button" id="time-apply">设置时间流速</button>
             </div>
+            <p class="hint">setTimeSpeed 改的是时间过得有多快。数字越大越快，例子是 10。不能把时钟拨到某个钟点。</p>
+            <label for="time-speed">流速</label>
+            <input id="time-speed" type="number" min="0" max="200" value="1">
           </section>
-          <section>
-            <div class="section-head">
+          <section class="card world-block">
+            <div class="world-head">
               <h2>沙盒</h2>
-            </div>
-            <p id="sandbox-note" class="hint">选项显示成中文。写入沙盒文件后，要重启游戏服才会进到这一局。这次不会重启。</p>
-            <input id="sandbox-search" placeholder="搜索沙盒项">
-            <form id="sandbox-form" class="sandbox"></form>
-            <div class="sandbox-bar">
+              <input id="sandbox-search" placeholder="搜索沙盒项">
               <button type="button" id="sandbox-save">写入沙盒</button>
             </div>
+            <p id="sandbox-note" class="hint">选项显示成中文。写入沙盒文件后，要重启游戏服才会进到这一局。这次不会重启。</p>
+            <form id="sandbox-form" class="sandbox"></form>
           </section>
         </section>
 
@@ -250,25 +285,15 @@
           <p id="files-note" class="hint"></p>
           <div class="split">
             <section>
-              <h2>模组</h2>
-              <p class="hint">只显示已经写在配置里的模组。改名单要动 ini 并重启游戏服，这次不写。</p>
-              <ul id="file-mods" class="pairs"></ul>
-            </section>
-            <section>
               <h2>服务器文件</h2>
               <ul id="file-list" class="pairs"></ul>
             </section>
+            <section>
+              <h2>世界备份</h2>
+              <p class="hint">顶栏的「存档备份」会先让游戏服存档，再把存档目录复制到 Zomboid/backups。不会停服，也不会恢复。</p>
+              <ul id="backup-list" class="pairs"></ul>
+            </section>
           </div>
-          <section class="card">
-            <h2>世界备份</h2>
-            <p class="hint">先让游戏服存档，再把存档目录复制到 Zomboid/backups。不会停服，也不会恢复。整张地图清空会删掉这一局，所以没有放进来。</p>
-            <button type="button" id="backup-now">现在备份</button>
-            <ul id="backup-list" class="pairs"></ul>
-          </section>
-          <section class="card">
-            <h2>在线玩家和聊天</h2>
-            <p class="hint">在线的人在「玩家」。游戏里的聊天在「记录」。击杀、天数、武器排行榜不是官方存档里的数字，没有模组就做不出准确榜，所以这里不编一个。</p>
-          </section>
         </section>
 
         <section id="view-commands" class="view" hidden>
@@ -307,9 +332,37 @@
       </div>
     </div>
   </div>
+  <div id="mod-preview" class="confirm" role="dialog" aria-modal="true" aria-labelledby="mod-preview-title" hidden>
+    <div class="confirm-card preview-card">
+      <img id="mod-preview-image" alt="" hidden>
+      <h2 id="mod-preview-title"></h2>
+      <p id="mod-preview-meta" class="hint"></p>
+      <p id="mod-preview-text"></p>
+      <div class="confirm-actions">
+        <a id="mod-preview-link" href="" target="_blank" rel="noopener">在 Steam 打开</a>
+        <button id="mod-preview-close" type="button" class="quiet">关闭</button>
+      </div>
+    </div>
+  </div>
+  <div id="password-box" class="confirm" role="dialog" aria-modal="true" aria-labelledby="password-title" hidden>
+    <form id="password-form" class="confirm-card password-form">
+      <h2 id="password-title">面板密码</h2>
+      <label for="password-current">现在的密码</label>
+      <input id="password-current" type="password" autocomplete="current-password" required>
+      <label for="password-next">新密码</label>
+      <input id="password-next" type="password" autocomplete="new-password" minlength="8" maxlength="80" required>
+      <label for="password-again">再输入一次</label>
+      <input id="password-again" type="password" autocomplete="new-password" minlength="8" maxlength="80" required>
+      <div class="confirm-actions">
+        <button type="submit">保存</button>
+        <button id="password-cancel" type="button" class="quiet">取消</button>
+      </div>
+    </form>
+  </div>
   <div id="toasts" class="toasts" aria-live="polite"></div>
   <datalist id="online-names"></datalist>
   <script src="/sandbox-zh.js"></script>
+  <script src="/catalog.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>
