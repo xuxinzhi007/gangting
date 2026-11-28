@@ -1,0 +1,149 @@
+# ✅ 从0到当前进度 完整全套步骤（Debian 原生PZ服务器，N100小主机，局域网）
+> 硬件：N100 16G内存，系统Debian，游戏《僵尸毁灭工程》服务端
+> 端口：UDP 16261、16262
+> 核心账号：`zomboid`（专门跑游戏服务的普通Linux用户，不用root）
+
+## 【第1步：系统前置依赖（xinzhi账号，sudo执行）】
+```bash
+# 添加32位架构支持
+sudo dpkg --add-architecture i386
+sudo apt update
+# 安装依赖库、screen后台工具
+sudo apt install lib32gcc-s1 screen nano -y
+```
+
+## 【第2步：新建zomboid用户，设置密码（xinzhi账号执行）】
+```bash
+# 创建用户，自动生成/home/zomboid家目录
+sudo useradd -m zomboid
+# 设置zomboid用户密码
+sudo passwd zomboid
+```
+> 输入两遍密码（输入屏幕不显示星号，正常）
+
+## 【第3步：切换到zomboid用户（之后所有PZ操作都在这个用户）】
+```bash
+su - zomboid
+```
+输入刚才设置的密码，看到`$`提示符代表切换成功。
+
+## 【第4步：下载并解压steamcmd（你刚刚跑完这一步）】
+```bash
+# 创建steamcmd文件夹
+mkdir -p ~/steamcmd
+cd ~/steamcmd
+# 下载steamcmd压缩包
+wget [https://steamcdn-a.akamaihd.net/client/installer/steamcmd_linux.tar.gz](https://steamcdn-a.akamaihd.net/client/installer/steamcmd_linux.tar.gz)
+# 解压
+tar -zxvf steamcmd_linux.tar.gz
+```
+
+## 【第5步：SteamCMD下载僵尸毁灭工程服务端（🔥当前正在执行！）】
+```bash
+./steamcmd.sh +force_install_dir /home/zomboid/pzserver +login anonymous +app_update 380870 validate +quit
+```
+> 等待自动下载+校验，终端最后输出`Quit`才算成功，不要Ctrl+C打断
+
+---
+# 📥 下载完成后，**后续全部剩余步骤**（一次性放这里备用）
+## 【第6步：首次启动，生成配置文件（只执行一次！zomboid用户）】
+```bash
+cd /home/zomboid/pzserver
+./start-server.sh -Xmx6g -Xms6g
+```
+等日志刷到服务器启动成功，`Ctrl + C`关闭服务，目的是生成配置文件。
+
+## 【第7步：修改服务器配置文件（zomboid用户）】
+```bash
+nano /home/zomboid/Zomboid/Server/servertest.ini
+```
+修改这几项：
+```ini
+Public=false
+UDP=16261
+MaxPlayers=8
+ServerName="MyPZ局域网服"
+ServerPassword="123456"
+AdminPassword="MyPZAdmin123"
+Open=true
+```
+保存：`Ctrl+O` →回车，`Ctrl+X`退出
+
+## 【第8步：防火墙放行UDP端口（新开ssh窗口，xinzhi账号sudo）】
+```bash
+sudo ufw allow 16261/udp
+sudo ufw allow 16262/udp
+sudo ufw reload
+```
+
+## 【第9步：screen后台常驻启动服务器（zomboid用户）】
+```bash
+screen -S pz
+cd /home/zomboid/pzserver
+./start-server.sh -Xmx6g -Xms6g
+```
+- 脱离后台：`Ctrl+A` 松开，再按D
+- 回到服务器控制台：`screen -r pz`
+- 关服：控制台输入 `quit`
+
+## 【第10步：局域网连接】
+1. 查小主机内网IP（xinzhi账号）
+```bash
+ip a
+```
+2. 游戏里：加入服务器 → `192.168.x.x:16261`，填写`ServerPassword`进服
+
+## 【可选：开机自启systemd服务（xinzhi账号sudo）】
+```bash
+sudo nano /etc/systemd/system/pzserver.service
+```
+粘贴：
+```ini
+[Unit]
+Description=Project Zomboid Server
+After=network.target
+
+[Service]
+User=zomboid
+WorkingDirectory=/home/zomboid/pzserver
+ExecStart=/home/zomboid/pzserver/start-server.sh -Xmx6g -Xms6g
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
+```
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable pzserver
+sudo systemctl start pzserver
+sudo systemctl status pzserver
+```
+
+## 【可选：存档备份脚本（后面用）】
+```bash
+# 创建备份脚本
+nano ~/pz_backup.sh
+```
+```bash
+#!/bin/bash
+BACKUP_DIR="/home/zomboid/pz_backup"
+SRC="/home/zomboid/Zomboid"
+mkdir -p $BACKUP_DIR
+tar -zcvf $BACKUP_DIR/pz_save_$(date +%Y%m%d_%H%M).tar.gz $SRC
+# 保留最近7天备份
+find $BACKUP_DIR -name "pz_save_*.tar.gz" -mtime +7 -delete
+```
+```bash
+chmod +x ~/pz_backup.sh
+# 手动执行备份
+~/pz_backup.sh
+```
+
+---
+> 你现在等第5步下载跑完就行，跑完直接复制第6步执行。
+> 记住两个密码不要搞混：
+> `ServerPassword` = 进房间密码
+> `AdminPassword` = 游戏内管理员权限密码
+
+等下载结束你直接喊我，我们继续第6步。

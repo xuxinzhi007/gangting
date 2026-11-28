@@ -1,0 +1,22 @@
+pz_web面板 
+b79222f010648c9a58e01d08200ff3458bafcfd666f07c0f7ea868b2e6a7150e
+
+admin
+
+1314520xxz
+
+
+mihomo 这个服务现在已经在跑，但隧道是关的（/etc/mihomo/config.yaml 里 tun.enable: false）。平时不用动它，面板的停止和重启按现在这样就行。
+
+以后如果仍要试着打开，在小主机上执行：
+
+sudo sed -i 's/enable: false/enable: true/' /etc/mihomo/config.yaml
+sudo systemctl restart mihomo
+用完要关掉，否则下次从面板启动服务器还会连不上 Steam：
+
+sudo sed -i '0,/enable: true/s//enable: false/' /etc/mihomo/config.yaml
+sudo systemctl restart mihomo
+关好隧道后，再在面板里点启动或重启。
+
+
+lan-93413d
