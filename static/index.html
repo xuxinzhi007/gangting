@@ -13,48 +13,56 @@
     <form id="login-form">
       <label for="password">面板密码</label>
       <input id="password" name="password" type="password" autocomplete="current-password" required>
-      <button type="submit">进入后台</button>
+      <button type="submit" class="primary">进入后台</button>
       <p id="login-error" class="error" hidden></p>
     </form>
   </main>
 
   <main id="app" class="desk" hidden>
     <header class="top">
-      <p class="mark"><span class="lamp" id="lamp" aria-hidden="true"></span>岗亭</p>
-      <div class="identity" id="board" data-state="off">
-        <div class="server-title">
-          <h1 id="server-name" title="点一下修改列表名称">家用服务器</h1>
-          <form id="server-name-form" hidden>
-            <input id="server-name-input" maxlength="64" aria-label="列表名称" required>
-            <button type="submit">保存</button>
-            <button type="button" id="server-name-cancel" class="quiet">取消</button>
-          </form>
+      <div class="top-brand">
+        <p class="mark"><span class="lamp" id="lamp" aria-hidden="true"></span>岗亭</p>
+        <div class="identity top-cluster" id="board" data-state="off">
+          <div class="server-title">
+            <h1 id="server-name" title="点一下修改列表名称">家用服务器</h1>
+            <form id="server-name-form" hidden>
+              <input id="server-name-input" maxlength="64" aria-label="列表名称" required>
+              <button type="submit" class="primary">保存</button>
+              <button type="button" id="server-name-cancel" class="quiet">取消</button>
+            </form>
+          </div>
+          <p class="statusline">
+            <span id="state">服务器关着</span>
+            <span aria-hidden="true">·</span>
+            <span id="uptime">没有在运行</span>
+            <span aria-hidden="true">·</span>
+            <span id="rcon">管理口没开</span>
+          </p>
+          <p class="hint top-hint">点名称可改公开列表名；改完要重启游戏服后别人才看得到。</p>
         </div>
-        <p class="statusline">
-          <span id="state">服务器关着</span>
-          <span aria-hidden="true">·</span>
-          <span id="uptime">没有在运行</span>
-          <span aria-hidden="true">·</span>
-          <span id="rcon">管理口没开</span>
-        </p>
       </div>
-      <form id="message-form" class="composer">
+      <form id="message-form" class="composer top-cluster top-message">
         <label for="message">发给所有人</label>
         <input id="message" maxlength="200" placeholder="发给所有人，例如：十分钟后重启">
-        <button type="submit">发送</button>
+        <button type="submit" class="primary">发送</button>
       </form>
-      <div class="powerbar" role="group" aria-label="进程" title="启动、重启、关闭会先存档，再通过系统服务开关这一台服务器。">
-        <button id="start" type="button">启动</button>
-        <button id="restart" type="button" class="quiet">重启</button>
-        <button id="stop" type="button" class="danger">关闭</button>
-        <button id="save" type="button" class="quiet">存档备份</button>
-        <button id="tun" type="button" class="switch" role="switch" aria-checked="false" title="打开后，从面板启动或重启游戏服可能连不上 Steam。用完关掉。">
-          <span class="switch-state">隧道</span>
-          <span class="switch-track" aria-hidden="true"><span class="switch-knob"></span></span>
-        </button>
+      <div class="top-cluster top-power">
+        <div class="powerbar" role="group" aria-label="进程">
+          <button id="start" type="button" class="primary">启动</button>
+          <button id="restart" type="button" class="quiet">重启</button>
+          <button id="stop" type="button" class="danger">关闭</button>
+          <button id="save" type="button" class="quiet">存档备份</button>
+          <button id="tun" type="button" class="switch" role="switch" aria-checked="false" aria-describedby="tun-hint" title="打开后，从面板启动或重启游戏服可能连不上 Steam。用完关掉。">
+            <span class="switch-state">隧道</span>
+            <span class="switch-track" aria-hidden="true"><span class="switch-knob"></span></span>
+          </button>
+        </div>
+        <p id="tun-hint" class="hint top-hint">启动 / 重启 / 关闭会先存档。隧道开着时，从面板启停可能连不上 Steam，用完关掉。</p>
       </div>
-      <button id="panel-password" type="button" class="quiet">面板密码</button>
-      <button id="logout" type="button" class="quiet">退出</button>
+      <div class="top-account">
+        <button id="panel-password" type="button" class="quiet">面板密码</button>
+        <button id="logout" type="button" class="quiet">退出</button>
+      </div>
     </header>
 
     <div class="shell">
@@ -97,13 +105,13 @@
         <div class="pane" id="pane">
 
         <section id="view-overview" class="view">
-          <div class="meters">
+          <div class="meters meters-primary">
             <div><span>地点</span><strong id="place">—</strong></div>
             <div><span>端口</span><strong id="port">—</strong></div>
             <div><span>在线</span><strong id="max">—</strong></div>
             <div><span>公开列表</span><strong id="listed">—</strong></div>
           </div>
-          <div class="meters">
+          <div class="meters meters-usage">
             <div><span>处理器</span><strong id="cpu">—</strong><div class="bar"><i id="cpu-bar"></i></div></div>
             <div><span>内存</span><strong id="mem">—</strong><div class="bar"><i id="mem-bar"></i></div></div>
             <div><span>磁盘</span><strong id="disk">—</strong><div class="bar"><i id="disk-bar"></i></div></div>
@@ -122,7 +130,7 @@
                 <label for="workshop-query">从创意工坊添加</label>
                 <div class="row">
                   <input id="workshop-query" placeholder="链接或编号">
-                  <button type="button" id="workshop-lookup">查询</button>
+                  <button type="button" id="workshop-lookup" class="primary">查询</button>
                 </div>
                 <div id="workshop-card" hidden>
                   <img id="workshop-preview" alt="" hidden>
@@ -133,7 +141,7 @@
                     <div id="workshop-bar" class="bar" hidden><i></i></div>
                   </div>
                   <div class="workshop-actions">
-                    <button type="button" id="workshop-download">下载</button>
+                    <button type="button" id="workshop-download" class="primary">下载</button>
                     <button type="button" id="workshop-cancel" class="quiet" hidden>取消</button>
                   </div>
                 </div>
@@ -327,7 +335,7 @@
     <div class="confirm-card">
       <p id="confirm-text"></p>
       <div class="confirm-actions">
-        <button id="confirm-yes" type="button">确认执行</button>
+        <button id="confirm-yes" type="button" class="danger">确认执行</button>
         <button id="confirm-no" type="button" class="quiet">取消</button>
       </div>
     </div>
@@ -354,7 +362,7 @@
       <label for="password-again">再输入一次</label>
       <input id="password-again" type="password" autocomplete="new-password" minlength="8" maxlength="80" required>
       <div class="confirm-actions">
-        <button type="submit">保存</button>
+        <button type="submit" class="primary">保存</button>
         <button id="password-cancel" type="button" class="quiet">取消</button>
       </div>
     </form>

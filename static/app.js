@@ -9,6 +9,7 @@ const banner = document.querySelector("#banner");
 const county = document.querySelector("#county");
 
 let pending = null;
+let pendingOpts = {};
 let overviewTimer = 0;
 let logTimer = 0;
 let mapTimer = 0;
@@ -74,15 +75,30 @@ function note(text, kind) {
   banner.dataset.kind = text ? (kind || "info") : "";
 }
 
-function ask(text, action) {
+function ask(text, action, opts = {}) {
   pending = action;
+  pendingOpts = opts || {};
   confirmText.textContent = text;
+  const yes = document.querySelector("#confirm-yes");
+  const no = document.querySelector("#confirm-no");
+  const card = confirmBox.querySelector(".confirm-card");
+  const danger = Boolean(pendingOpts.danger);
+  yes.textContent = pendingOpts.confirmLabel || (danger ? "确认执行" : "继续");
+  yes.className = danger ? "danger" : "primary";
+  card.classList.toggle("is-danger", danger);
   confirmBox.hidden = false;
-  document.querySelector("#confirm-yes").focus();
+  (danger ? no : yes).focus();
 }
 
 function closeAsk() {
   pending = null;
+  pendingOpts = {};
+  const yes = document.querySelector("#confirm-yes");
+  const card = confirmBox.querySelector(".confirm-card");
+  yes.disabled = false;
+  yes.textContent = "确认执行";
+  yes.className = "danger";
+  if (card) card.classList.remove("is-danger");
   confirmBox.hidden = true;
 }
 
@@ -128,7 +144,7 @@ function toast(title, text, kind) {
   const stack = document.querySelector("#toasts");
   if (!stack) return;
   const item = document.createElement("article");
-  item.className = kind === "error" ? "toast error" : "toast";
+  item.className = kind === "error" ? "toast error" : (kind === "ok" ? "toast ok" : "toast");
   const heading = document.createElement("strong");
   heading.textContent = title;
   const body = document.createElement("p");
@@ -315,7 +331,7 @@ document.querySelector("#server-name-form").addEventListener("submit", (event) =
   }).then((data) => {
     closeServerName();
     document.querySelector("#server-name").textContent = value;
-    toast("列表名称", data.changed && data.changed.length ? "已写入，重启游戏服后别人才能看到新名字" : "名称没有改动");
+    toast("列表名称", data.changed && data.changed.length ? "已写入，重启游戏服后别人才能看到新名字" : "名称没有改动", "ok");
     refresh();
   }).catch((error) => toast("没有完成", error.message, "error"));
 });
@@ -328,9 +344,12 @@ function saveRule(key, value) {
     method: "POST",
     body: JSON.stringify(key === "Password" || key === "PublicName" ? { key, value } : { key, enabled: value }),
   }).then((data) => {
-    toast("服规", data.changed && data.changed.length ? "已写入，重启游戏服后生效" : "服规没有改动");
+    toast("服规", data.changed && data.changed.length ? "已写入，重启游戏服后生效" : "服规没有改动", "ok");
     refresh();
-  }).catch((error) => toast("没有完成", error.message, "error")));
+  }).catch((error) => toast("没有完成", error.message, "error")), {
+    confirmLabel: "确认写入",
+    danger: key === "Password",
+  });
 }
 
 function renderMods(data) {
@@ -587,7 +606,9 @@ function render(data) {
   setBar("#mem-bar", usage.memTotal ? usage.memUsed / usage.memTotal : 0);
   setBar("#disk-bar", usage.diskTotal ? usage.diskUsed / usage.diskTotal : 0);
   board.dataset.state = data.failed ? "failed" : (data.running ? "on" : "off");
-  document.querySelector("#lamp").classList.toggle("on", Boolean(data.running) && !data.failed);
+  const lamp = document.querySelector("#lamp");
+  lamp.classList.toggle("on", Boolean(data.running) && !data.failed);
+  lamp.classList.toggle("failed", Boolean(data.failed));
   renderPlayers(data);
   renderMods(data);
   renderRules(data.rules || []);
@@ -676,8 +697,9 @@ function runCommand(id, fields, danger, label) {
     showReply(data.label || label, data.reply);
     refresh();
   });
-  if (danger) ask(`执行「${label}」？`, go);
-  else {
+  if (danger) {
+    ask(`执行「${label}」？`, go, { danger: true, confirmLabel: `确认${label}` });
+  } else {
     go().catch((error) => toast("没有完成", error.message, "error"));
   }
 }
@@ -792,7 +814,7 @@ function renderCommands(specs) {
       const submit = document.createElement("button");
       submit.type = "submit";
       submit.textContent = spec.label;
-      if (spec.danger) submit.className = "danger";
+      submit.className = spec.danger ? "danger" : "primary";
       card.append(submit);
       line.addEventListener("click", () => {
         const opening = card.hidden;
@@ -1307,6 +1329,7 @@ function paintPower(data) {
   restart.disabled = !running;
   stop.disabled = !running;
   save.disabled = !running;
+  start.classList.toggle("primary", !running);
   start.classList.toggle("quiet", running);
   stop.classList.toggle("danger", running);
   stop.classList.toggle("quiet", !running);
@@ -1508,24 +1531,30 @@ document.querySelector("#password-form").addEventListener("submit", async (event
   }
 });
 
-function power(action, text) {
+function power(action, text, opts) {
   ask(text, () => request("/api/power", {
     method: "POST",
     body: JSON.stringify({ action }),
   }).then(() => {
-    note(action === "start" ? "已启动" : action === "stop" ? "已关闭" : "已重启");
+    note(action === "start" ? "已启动" : action === "stop" ? "已关闭" : "已重启", "ok");
     refresh();
-  }));
+  }), opts);
 }
 
 document.querySelector("#start").addEventListener("click", () => power(
   "start",
   tunOn ? "隧道还开着，游戏服可能连不上 Steam。仍要启动服务器？" : "启动服务器？",
+  { confirmLabel: "确认启动", danger: Boolean(tunOn) },
 ));
-document.querySelector("#stop").addEventListener("click", () => power("stop", "关闭服务器？会先存档，里面的人会被断开。"));
+document.querySelector("#stop").addEventListener("click", () => power(
+  "stop",
+  "关闭服务器？会先存档，里面的人会被断开。",
+  { confirmLabel: "确认关闭", danger: true },
+));
 document.querySelector("#restart").addEventListener("click", () => power(
   "restart",
   tunOn ? "隧道还开着，游戏服可能连不上 Steam。仍要重启服务器？会先存档，里面的人会被断开。" : "重启服务器？会先存档，里面的人会被断开。",
+  { confirmLabel: "确认重启", danger: true },
 ));
 
 document.querySelector("#tun").addEventListener("click", () => {
@@ -1537,9 +1566,12 @@ document.querySelector("#tun").addEventListener("click", () => {
     method: "POST",
     body: JSON.stringify({ enabled: enable }),
   }).then(() => {
-    note(enable ? "隧道已打开" : "隧道已关掉");
+    note(enable ? "隧道已打开" : "隧道已关掉", "ok");
     refresh();
-  }));
+  }), {
+    confirmLabel: enable ? "确认打开隧道" : "确认关掉隧道",
+    danger: enable,
+  });
 });
 
 document.querySelector("#save").addEventListener("click", () => {
@@ -1547,9 +1579,9 @@ document.querySelector("#save").addEventListener("click", () => {
     method: "POST",
     body: "{}",
   }).then((data) => {
-    note(data.name ? `已存档并备份 ${data.name}` : "已存档并备份");
+    note(data.name ? `已存档并备份 ${data.name}` : "已存档并备份", "ok");
     if (!document.querySelector("#view-files").hidden) loadFiles();
-  }));
+  }), { confirmLabel: "确认备份" });
 });
 
 document.querySelector("#message-form").addEventListener("submit", async (event) => {
@@ -1562,7 +1594,7 @@ document.querySelector("#message-form").addEventListener("submit", async (event)
       body: JSON.stringify({ text: input.value }),
     }));
     input.value = "";
-    note("已发送");
+    note("已发送", "ok");
   } catch (error) {
     note(error.message, "error");
   }
@@ -1573,6 +1605,7 @@ document.querySelector("#confirm-yes").addEventListener("click", async () => {
   const action = pending;
   if (!action) return;
   const button = document.querySelector("#confirm-yes");
+  const label = button.textContent;
   button.disabled = true;
   button.textContent = "执行中…";
   try {
@@ -1583,7 +1616,7 @@ document.querySelector("#confirm-yes").addEventListener("click", async () => {
     note(plainServiceError(error.message), "error");
   } finally {
     button.disabled = false;
-    button.textContent = "确认执行";
+    if (!confirmBox.hidden) button.textContent = label;
   }
 });
 
@@ -2146,9 +2179,9 @@ document.querySelector("#sandbox-save").addEventListener("click", () => {
     method: "POST",
     body: JSON.stringify({ values }),
   }).then((data) => {
-    note(data.changed && data.changed.length ? `已写入 ${data.changed.length} 项，重启游戏服后生效` : "沙盒没有改动");
+    note(data.changed && data.changed.length ? `已写入 ${data.changed.length} 项，重启游戏服后生效` : "沙盒没有改动", "ok");
     loadSandbox();
-  }));
+  }), { confirmLabel: "确认写入" });
 });
 
 document.querySelector("#weather-rain").addEventListener("click", () => {
