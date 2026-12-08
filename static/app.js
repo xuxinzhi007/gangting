@@ -69,10 +69,23 @@ function plainServiceError(text) {
   return raw;
 }
 
+let stickyNoteKey = "";
+
 function note(text, kind) {
-  banner.hidden = !text;
-  banner.textContent = text || "";
-  banner.dataset.kind = text ? (kind || "info") : "";
+  if (!text) {
+    stickyNoteKey = "";
+    return;
+  }
+  const k = kind || "info";
+  // overview 轮询错误去重，避免每 5 秒冒泡
+  if (k === "error") {
+    const key = text;
+    if (key === stickyNoteKey) return;
+    stickyNoteKey = key;
+  } else {
+    stickyNoteKey = "";
+  }
+  toast(text, "", k);
 }
 
 function ask(text, action, opts = {}) {
@@ -137,7 +150,7 @@ async function busy(button, label, task) {
 
 function showReply(label, text) {
   const reply = text || "服务器没有返回文字";
-  toast(label || "命令", reply, replyBad(reply) ? "error" : "");
+  toast(label || "命令", reply, replyBad(reply) ? "error" : "ok");
   const local = document.querySelector("#map-reply");
   if (local) local.textContent = reply;
 }
@@ -145,17 +158,24 @@ function showReply(label, text) {
 function toast(title, text, kind) {
   const stack = document.querySelector("#toasts");
   if (!stack) return;
+  const k = kind || "info";
   const item = document.createElement("article");
-  item.className = kind === "error" ? "toast error" : (kind === "ok" ? "toast ok" : "toast");
+  item.className = "toast " + (k === "error" ? "error" : k === "ok" ? "ok" : "info");
+  item.dataset.kind = k;
   const heading = document.createElement("strong");
-  heading.textContent = title;
-  const body = document.createElement("p");
-  body.textContent = text || "";
-  item.append(heading, body);
+  heading.textContent = title || (k === "ok" ? "完成" : k === "error" ? "注意" : "消息");
+  item.append(heading);
+  if (text) {
+    const body = document.createElement("p");
+    body.textContent = text;
+    item.append(body);
+  }
   item.addEventListener("click", () => item.remove());
   stack.append(item);
-  while (stack.children.length > 4) stack.firstElementChild.remove();
-  window.setTimeout(() => item.remove(), kind === "error" ? 9000 : 5600);
+  while (stack.children.length > 5) stack.firstElementChild.remove();
+  window.setTimeout(() => {
+    if (item.isConnected) item.remove();
+  }, k === "error" ? 9000 : 4800);
 }
 
 function replyBad(text) {
@@ -655,7 +675,7 @@ function render(data) {
   if (queueActive(data.workshopJob)) watchWorkshopJob();
   if (data.configError) note(plainServiceError(data.configError), "error");
   else if (data.rconError && data.running) note(data.rconError, "error");
-  else if (banner.dataset.kind === "error") note("");
+  else stickyNoteKey = "";
 }
 
 async function refresh() {
