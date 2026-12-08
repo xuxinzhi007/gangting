@@ -641,7 +641,7 @@ function render(data) {
   setBar("#disk-bar", usage.diskTotal ? usage.diskUsed / usage.diskTotal : 0);
   const stateKey = data.failed ? "failed" : (data.running ? "on" : "off");
   board.dataset.state = stateKey;
-  const statusHero = document.querySelector('.hero-card[data-role="status"]');
+  const statusHero = document.querySelector('[data-role="status"]');
   if (statusHero) statusHero.dataset.state = stateKey;
   const lamp = document.querySelector("#lamp");
   lamp.classList.toggle("on", Boolean(data.running) && !data.failed);
