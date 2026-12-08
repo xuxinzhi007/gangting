@@ -799,6 +799,30 @@ function fieldControl(field) {
   return input;
 }
 
+const COMMAND_GROUP_ICONS = {
+  "服务器": '<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/>',
+  "账号": '<circle cx="12" cy="8" r="4"/><path d="M4.5 20.5a7.5 7.5 0 0 1 15 0"/>',
+  "处罚": '<path d="M12 3l7.5 3v5.5c0 4.6-3.1 8.3-7.5 9.5-4.4-1.2-7.5-4.9-7.5-9.5V6z"/><path d="M12 8v4.5M12 16h.01"/>',
+  "传送": '<path d="M4 12h15"/><path d="M13 6l6 6-6 6"/>',
+  "状态": '<path d="M12 3l2.2 5.6L20 11l-5.8 2.4L12 19l-2.2-5.6L4 11l5.8-2.4z"/>',
+  "发放": '<rect x="3.5" y="8" width="17" height="12.5" rx="2"/><path d="M3.5 12.5h17M12 8v12.5"/><path d="M12 8c-1.5-3.5-5.5-3.8-5.5-1.3C6.5 8 9.5 8 12 8zm0 0c1.5-3.5 5.5-3.8 5.5-1.3C17.5 8 14.5 8 12 8z"/>',
+  "世界": '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17"/><path d="M12 3.5c2.6 2.4 3.8 5.2 3.8 8.5s-1.2 6.1-3.8 8.5c-2.6-2.4-3.8-5.2-3.8-8.5S9.4 5.9 12 3.5z"/>',
+};
+const COMMAND_GROUP_FALLBACK_ICON = '<path d="M5 7l5 5-5 5"/><path d="M12 17h7"/>';
+
+function commandGroupIcon(group) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "1.7");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  svg.setAttribute("aria-hidden", "true");
+  svg.innerHTML = COMMAND_GROUP_ICONS[group] || COMMAND_GROUP_FALLBACK_ICON;
+  return svg;
+}
+
 function renderCommands(specs) {
   const boardNode = document.querySelector("#command-board");
   boardNode.replaceChildren();
@@ -816,16 +840,27 @@ function renderCommands(specs) {
     head.type = "button";
     head.className = "group-head";
     head.setAttribute("aria-expanded", "false");
+    const mark = document.createElement("span");
+    mark.className = "group-mark";
+    mark.setAttribute("aria-hidden", "true");
+    mark.append(commandGroupIcon(group));
+    const copy = document.createElement("span");
+    copy.className = "group-copy";
     const name = document.createElement("span");
     name.className = "group-name";
     name.textContent = group;
+    const preview = document.createElement("span");
+    preview.className = "group-preview";
+    const labels = items.slice(0, 5).map((spec) => spec.label);
+    preview.textContent = labels.join(" · ") + (items.length > labels.length ? " · …" : "");
+    copy.append(name, preview);
     const count = document.createElement("span");
     count.className = "group-count";
-    count.textContent = String(items.length);
+    count.textContent = `${items.length} 条`;
     const chevron = document.createElement("span");
     chevron.className = "group-chev";
     chevron.setAttribute("aria-hidden", "true");
-    head.append(name, count, chevron);
+    head.append(mark, copy, count, chevron);
     head.addEventListener("click", () => {
       if (expanded.has(group)) expanded.delete(group);
       else expanded.add(group);
@@ -915,12 +950,24 @@ function applyExpansion() {
     const open = expanded.has(section.dataset.group);
     const head = section.querySelector(".group-head");
     const list = section.querySelector(".cmd-list");
+    section.classList.toggle("is-expanded", open);
     if (head) {
       head.classList.toggle("is-open", open);
       head.setAttribute("aria-expanded", String(open));
     }
     if (list) list.hidden = !open;
   }
+  // balance the 2-column category grid: a lone trailing collapsed card spans both columns
+  let run = [];
+  const flush = () => {
+    run.forEach((sec, i) => sec.classList.toggle("is-wide", run.length % 2 === 1 && i === run.length - 1));
+    run = [];
+  };
+  for (const section of document.querySelectorAll("#command-board .groups > section")) {
+    if (section.hidden || section.classList.contains("is-expanded")) flush();
+    else run.push(section);
+  }
+  flush();
 }
 
 function renderCommandChips() {
@@ -934,7 +981,13 @@ function renderCommandChips() {
     const button = document.createElement("button");
     button.type = "button";
     button.className = commandGroup === name ? "is-on" : "quiet";
-    button.textContent = name || "全部";
+    button.setAttribute("aria-pressed", String(commandGroup === name));
+    const label = document.createElement("span");
+    label.textContent = name || "全部";
+    const badge = document.createElement("span");
+    badge.className = "pill-count";
+    badge.textContent = String(name ? commandSpecs.filter((spec) => spec.group === name).length : commandSpecs.length);
+    button.append(label, badge);
     button.addEventListener("click", () => {
       commandGroup = name;
       renderCommandChips();
@@ -962,6 +1015,11 @@ function applyCommandFilter() {
     if (shouldExpand) expanded.add(group);
   }
   applyExpansion();
+  const empty = document.querySelector("#command-empty");
+  if (empty) {
+    const anyVisible = [...document.querySelectorAll("#command-board .groups > section")].some((section) => !section.hidden);
+    empty.hidden = anyVisible;
+  }
 }
 
 document.querySelector("#command-search").addEventListener("input", applyCommandFilter);

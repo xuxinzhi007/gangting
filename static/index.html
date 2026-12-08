@@ -402,10 +402,19 @@
               <p class="page-desc">官方控制台命令，不带斜杠。天气、时间和沙盒在「世界」。</p>
             </div>
           </header>
-          <p class="hint">报警和释放安全屋必须人站在游戏里，所以没有放进来。</p>
-          <input id="command-search" placeholder="搜索命令或说明">
-          <div id="command-groups" class="row wrap"></div>
+          <div class="cmd-toolbar">
+            <label class="cmd-search">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+              <input id="command-search" type="search" placeholder="搜索命令、官方指令或说明" autocomplete="off">
+            </label>
+            <div id="command-groups" class="cmd-pills" role="group" aria-label="命令分类"></div>
+            <p class="cmd-note">报警和释放安全屋必须人站在游戏里，所以没有放进来。</p>
+          </div>
           <div id="command-board"></div>
+          <div id="command-empty" class="cmd-empty" hidden>
+            <strong>没有匹配的命令</strong>
+            <span>换个关键词，或点上面的「全部」看所有分类。</span>
+          </div>
         </section>
 
         <section id="view-records" class="view" hidden>
