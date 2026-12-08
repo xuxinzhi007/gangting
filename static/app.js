@@ -300,19 +300,23 @@ let editingName = false;
 function closeServerName() {
   editingName = false;
   document.querySelector("#server-name").hidden = false;
+  document.querySelector("#server-name-edit").hidden = false;
   document.querySelector("#server-name-form").hidden = true;
 }
 
-document.querySelector("#server-name").addEventListener("click", () => {
+function openServerNameEdit() {
   if (editingName) return;
   editingName = true;
   const input = document.querySelector("#server-name-input");
   input.value = document.querySelector("#server-name").textContent;
   document.querySelector("#server-name").hidden = true;
+  document.querySelector("#server-name-edit").hidden = true;
   document.querySelector("#server-name-form").hidden = false;
   input.focus();
   input.select();
-});
+}
+
+document.querySelector("#server-name-edit").addEventListener("click", openServerNameEdit);
 
 document.querySelector("#server-name-cancel").addEventListener("click", closeServerName);
 document.querySelector("#server-name-input").addEventListener("keydown", (event) => {
@@ -590,9 +594,15 @@ function setBar(selector, fraction) {
 function render(data) {
   document.querySelector("#sample").hidden = !data.sample;
   if (!editingName) document.querySelector("#server-name").textContent = data.publicName || "家用服务器";
-  document.querySelector("#uptime").textContent = data.uptimeText || "没有在运行";
-  document.querySelector("#state").textContent = data.stateLabel || "";
-  document.querySelector("#rcon").textContent = data.rconLabel || "—";
+  const uptimeText = data.uptimeText || "没有在运行";
+  const stateText = data.stateLabel || "";
+  const rconText = data.rconLabel || "—";
+  document.querySelector("#uptime").textContent = uptimeText;
+  document.querySelector("#state").textContent = stateText;
+  document.querySelector("#rcon").textContent = rconText;
+  document.querySelector("#hero-state").textContent = stateText || "—";
+  document.querySelector("#hero-uptime").textContent = uptimeText;
+  document.querySelector("#hero-rcon").textContent = rconText;
   document.querySelector("#place").textContent = data.map || "—";
   document.querySelector("#port").textContent = data.port ? `${data.port} / ${data.udpPort || "—"}` : "—";
   document.querySelector("#max").textContent = data.maxPlayers ? `${(data.players || []).length} / ${data.maxPlayers}` : "—";
@@ -605,7 +615,10 @@ function render(data) {
   setBar("#cpu-bar", usage.cpu == null ? 0 : usage.cpu / 100);
   setBar("#mem-bar", usage.memTotal ? usage.memUsed / usage.memTotal : 0);
   setBar("#disk-bar", usage.diskTotal ? usage.diskUsed / usage.diskTotal : 0);
-  board.dataset.state = data.failed ? "failed" : (data.running ? "on" : "off");
+  const stateKey = data.failed ? "failed" : (data.running ? "on" : "off");
+  board.dataset.state = stateKey;
+  const statusHero = document.querySelector('.hero-card[data-role="status"]');
+  if (statusHero) statusHero.dataset.state = stateKey;
   const lamp = document.querySelector("#lamp");
   lamp.classList.toggle("on", Boolean(data.running) && !data.failed);
   lamp.classList.toggle("failed", Boolean(data.failed));
