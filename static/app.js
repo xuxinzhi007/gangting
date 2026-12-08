@@ -82,7 +82,9 @@ function ask(text, action, opts = {}) {
   const yes = document.querySelector("#confirm-yes");
   const no = document.querySelector("#confirm-no");
   const card = confirmBox.querySelector(".confirm-card");
+  const title = document.querySelector("#confirm-title");
   const danger = Boolean(pendingOpts.danger);
+  if (title) title.textContent = pendingOpts.title || (danger ? "危险操作" : "请确认");
   yes.textContent = pendingOpts.confirmLabel || (danger ? "确认执行" : "继续");
   yes.className = danger ? "danger" : "primary";
   card.classList.toggle("is-danger", danger);
@@ -371,9 +373,16 @@ function paintModRows() {
   const choices = modCatalog.filter((mod) => {
     if (onlyEnabled && !mod.enabled) return false;
     if (!query) return true;
-    return `${mod.name || ""} ${mod.id || ""}`.toLowerCase().includes(query);
+    return `${mod.name || ""} ${mod.id || ""} ${mod.workshop || ""}`.toLowerCase().includes(query);
   });
   list.replaceChildren();
+  const modCount = document.querySelector("#mod-count");
+  if (modCount) {
+    const on = modCatalog.filter((m) => m.enabled).length;
+    modCount.innerHTML = modCatalog.length
+      ? `启用 <strong>${on}</strong> / ${modCatalog.length}`
+      : "";
+  }
   if (!choices.length) {
     const empty = document.createElement("li");
     empty.className = "empty";
@@ -384,12 +393,13 @@ function paintModRows() {
   for (const mod of choices) {
     const item = document.createElement("li");
     item.className = "mod-row" + (mod.enabled ? " is-on" : "");
+    const label = mod.name || mod.id || (mod.workshop ? `工坊 ${mod.workshop}` : "未命名模组");
     const toggle = document.createElement("button");
     toggle.type = "button";
     toggle.className = "mod-check";
     toggle.setAttribute("role", "checkbox");
     toggle.setAttribute("aria-checked", mod.enabled ? "true" : "false");
-    toggle.setAttribute("aria-label", `${mod.name || mod.id}，${mod.enabled ? "启用" : "停用"}`);
+    toggle.setAttribute("aria-label", `${label}，${mod.enabled ? "启用" : "停用"}`);
     toggle.textContent = mod.enabled ? "✓" : "";
     if (mod.id) toggle.addEventListener("click", () => saveMod(mod, !mod.enabled));
     else toggle.disabled = true;
@@ -402,11 +412,25 @@ function paintModRows() {
     } else {
       icon.hidden = true;
     }
+    const copy = document.createElement("div");
+    copy.className = "mod-name";
     const title = document.createElement("span");
     title.className = "mod-title";
-    title.textContent = mod.name || mod.id || `工坊 ${mod.workshop}`;
+    title.textContent = label;
+    title.title = label;
+    copy.append(title);
+    const subBits = [];
+    if (mod.id && mod.name && mod.id !== mod.name) subBits.push(mod.id);
+    if (mod.workshop) subBits.push(`工坊 ${mod.workshop}`);
+    if (subBits.length) {
+      const sub = document.createElement("span");
+      sub.className = "mod-sub";
+      sub.textContent = subBits.join(" · ");
+      sub.title = subBits.join(" · ");
+      copy.append(sub);
+    }
     item._mod = mod;
-    item.append(toggle, icon, title);
+    item.append(toggle, icon, copy);
     list.append(item);
   }
 }

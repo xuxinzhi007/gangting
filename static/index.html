@@ -10,7 +10,7 @@
   <main id="login" class="gate">
     <p class="mark"><span class="lamp" aria-hidden="true"></span>岗亭</p>
     <h1>家用服管理后台</h1>
-    <p class="gate-lead">登录后可启停进程、广播消息、管理玩家与模组。</p>
+    <p class="gate-lead">家用 Project Zomboid 专用服控制台 · 启停、广播、玩家与模组。</p>
     <form id="login-form">
       <label for="password">面板密码</label>
       <input id="password" name="password" type="password" autocomplete="current-password" required>
@@ -153,18 +153,21 @@
               </div>
             </div>
           </section>
-          <div class="split">
-            <section>
+          <div class="split overview-split">
+            <section class="rules-desk">
               <h2>服规</h2>
               <p class="hint">改的是服务器配置。这次不会重启，重启游戏服后才会进到正在跑的这一局。</p>
               <ul id="rules" class="pairs"></ul>
             </section>
             <section class="mod-desk">
-              <h2>模组</h2>
+              <div class="section-head">
+                <h2>模组</h2>
+                <span class="count" id="mod-count"></span>
+              </div>
               <p class="hint">勾选和游戏里一样，只改名单。悬停可以看到不兼容。下载在后台排队。重启游戏服后才会进到正在跑的这一局。</p>
               <div class="mod-add">
                 <label for="workshop-query">从创意工坊添加</label>
-                <div class="row">
+                <div class="row workshop-lookup-row">
                   <input id="workshop-query" placeholder="链接或编号">
                   <button type="button" id="workshop-lookup" class="primary">查询</button>
                 </div>
@@ -367,9 +370,12 @@
       </div>
     </div>
   </main>
-  <div id="confirm" class="confirm" role="dialog" aria-modal="true" aria-labelledby="confirm-text" hidden>
+  <div id="confirm" class="confirm" role="dialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-text" hidden>
     <div class="confirm-card">
-      <p id="confirm-text"></p>
+      <div class="confirm-body">
+        <h2 id="confirm-title" class="confirm-title">请确认</h2>
+        <p id="confirm-text"></p>
+      </div>
       <div class="confirm-actions">
         <button id="confirm-yes" type="button" class="danger">确认执行</button>
         <button id="confirm-no" type="button" class="quiet">取消</button>
@@ -378,10 +384,12 @@
   </div>
   <div id="mod-preview" class="confirm" role="dialog" aria-modal="true" aria-labelledby="mod-preview-title" hidden>
     <div class="confirm-card preview-card">
-      <img id="mod-preview-image" alt="" hidden>
-      <h2 id="mod-preview-title"></h2>
-      <p id="mod-preview-meta" class="hint"></p>
-      <p id="mod-preview-text"></p>
+      <div class="confirm-body">
+        <img id="mod-preview-image" alt="" hidden>
+        <h2 id="mod-preview-title"></h2>
+        <p id="mod-preview-meta" class="hint"></p>
+        <p id="mod-preview-text"></p>
+      </div>
       <div class="confirm-actions">
         <a id="mod-preview-link" href="" target="_blank" rel="noopener">在 Steam 打开</a>
         <button id="mod-preview-close" type="button" class="quiet">关闭</button>
@@ -390,13 +398,15 @@
   </div>
   <div id="password-box" class="confirm" role="dialog" aria-modal="true" aria-labelledby="password-title" hidden>
     <form id="password-form" class="confirm-card password-form">
-      <h2 id="password-title">面板密码</h2>
-      <label for="password-current">现在的密码</label>
-      <input id="password-current" type="password" autocomplete="current-password" required>
-      <label for="password-next">新密码</label>
-      <input id="password-next" type="password" autocomplete="new-password" minlength="8" maxlength="80" required>
-      <label for="password-again">再输入一次</label>
-      <input id="password-again" type="password" autocomplete="new-password" minlength="8" maxlength="80" required>
+      <div class="confirm-body">
+        <h2 id="password-title">面板密码</h2>
+        <label for="password-current">现在的密码</label>
+        <input id="password-current" type="password" autocomplete="current-password" required>
+        <label for="password-next">新密码</label>
+        <input id="password-next" type="password" autocomplete="new-password" minlength="8" maxlength="80" required>
+        <label for="password-again">再输入一次</label>
+        <input id="password-again" type="password" autocomplete="new-password" minlength="8" maxlength="80" required>
+      </div>
       <div class="confirm-actions">
         <button type="submit" class="primary">保存</button>
         <button id="password-cancel" type="button" class="quiet">取消</button>
